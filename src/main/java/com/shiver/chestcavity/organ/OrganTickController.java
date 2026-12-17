@@ -48,6 +48,10 @@ public final class OrganTickController {
         boolean scoreChanges = ChestCavityHelper.hasScoreChanges(chestCavity);
 
         if (!entity.world.isRemote) {
+            if (entity instanceof EntityPlayer && chestCavity instanceof ChestCavityData
+                    && ((ChestCavityData) chestCavity).hasPendingRespawnReturns()) {
+                OrganLifecycleController.deliverPendingRespawnReturns((EntityPlayer) entity);
+            }
             ChestCavityType type = ChestCavityHelper.getChestCavityType(chestCavity);
             if (OrganAttributeController.shouldRefresh(entity, chestCavity, scoreChanges)) {
                 OrganAttributeController.apply(entity, chestCavity);
@@ -58,6 +62,7 @@ public final class OrganTickController {
             tickBasicSurvival(entity, chestCavity, type);
             tickFiltration(entity, chestCavity, type);
             tickProjectileQueue(entity, chestCavity);
+            chestCavity.tickAbilityCooldowns();
             tickPassiveEffects(entity, chestCavity, type);
             tickOrganRejection(entity, chestCavity);
         }
@@ -78,10 +83,19 @@ public final class OrganTickController {
      *
      * @param chestCavity 要处理的胸腔数据。
      */
-    static void disconnectCrystal(IChestCavity chestCavity) {
+    public static void disconnectCrystal(IChestCavity chestCavity) {
+        if (chestCavity == null) {
+            return;
+        }
         EntityLivingBase owner = chestCavity.getOwner();
-        EntityEnderCrystal crystal = owner == null ? null : getConnectedCrystal(owner, chestCavity);
-        if (crystal != null) {
+        EntityEnderCrystal crystal = null;
+        if (chestCavity instanceof ChestCavityData) {
+            crystal = ((ChestCavityData) chestCavity).getConnectedCrystalRef();
+        }
+        if (crystal == null && owner != null) {
+            crystal = getConnectedCrystal(owner, chestCavity);
+        }
+        if (crystal != null && crystal.isEntityAlive()) {
             crystal.setBeamTarget(null);
         }
         chestCavity.setConnectedCrystalId(-1);
@@ -379,16 +393,34 @@ public final class OrganTickController {
      */
     private static void tickCrystalsynthesis(EntityLivingBase entity, IChestCavity chestCavity) {
         float crystalsynthesis = chestCavity.getOrganScore(CCOrganScores.CRYSTALSYNTHESIS);
-        EntityEnderCrystal connectedCrystal = getConnectedCrystal(entity, chestCavity);
-        if (connectedCrystal != null) {
-            if (crystalsynthesis > 0.0F) {
-                connectedCrystal.setBeamTarget(new BlockPos(entity).down(2));
-            } else {
+        double range = Math.max(0.0D, CCConfig.CRYSTALSYNTHESIS_RANGE);
+        double rangeSq = range * range;
+
+        if (chestCavity.getConnectedCrystalId() >= 0) {
+            boolean crossDimension = chestCavity instanceof ChestCavityData
+                    && ((ChestCavityData) chestCavity).getConnectedCrystalDimension() != Integer.MIN_VALUE
+                    && ((ChestCavityData) chestCavity).getConnectedCrystalDimension() != entity.dimension;
+            if (crossDimension) {
                 disconnectCrystal(chestCavity);
+            } else {
+                EntityEnderCrystal connectedCrystal = getConnectedCrystal(entity, chestCavity);
+                if (connectedCrystal != null) {
+                    if (crystalsynthesis <= 0.0F || connectedCrystal.getDistanceSq(entity) > rangeSq) {
+                        disconnectCrystal(chestCavity);
+                    } else {
+                        BlockPos targetPos = new BlockPos(entity).down(2);
+                        if (!targetPos.equals(connectedCrystal.getBeamTarget())) {
+                            connectedCrystal.setBeamTarget(targetPos);
+                        }
+                    }
+                } else {
+                    boolean crystalDestroyed = wasConnectedCrystalDestroyed(entity, chestCavity, rangeSq);
+                    disconnectCrystal(chestCavity);
+                    if (crystalDestroyed && crystalsynthesis > 0.0F) {
+                        entity.attackEntityFrom(DamageSource.STARVE, crystalsynthesis * 2.0F);
+                    }
+                }
             }
-        } else if (chestCavity.getConnectedCrystalId() >= 0) {
-            entity.attackEntityFrom(DamageSource.STARVE, crystalsynthesis * 2.0F);
-            chestCavity.setConnectedCrystalId(-1);
         }
 
         if (crystalsynthesis <= 0.0F || entity instanceof EntityDragon
@@ -396,7 +428,7 @@ public final class OrganTickController {
             return;
         }
 
-        connectedCrystal = findNearestCrystal(entity);
+        EntityEnderCrystal connectedCrystal = findNearestCrystal(entity, range, rangeSq);
         if (connectedCrystal == null) {
             disconnectCrystal(chestCavity);
             return;
@@ -405,8 +437,15 @@ public final class OrganTickController {
         if (oldCrystal != null && oldCrystal != connectedCrystal) {
             oldCrystal.setBeamTarget(null);
         }
-        chestCavity.setConnectedCrystalId(connectedCrystal.getEntityId());
-        connectedCrystal.setBeamTarget(new BlockPos(entity).down(2));
+        if (chestCavity instanceof ChestCavityData) {
+            ((ChestCavityData) chestCavity).setConnectedCrystal(connectedCrystal);
+        } else {
+            chestCavity.setConnectedCrystalId(connectedCrystal.getEntityId());
+        }
+        BlockPos beamPos = new BlockPos(entity).down(2);
+        if (!beamPos.equals(connectedCrystal.getBeamTarget())) {
+            connectedCrystal.setBeamTarget(beamPos);
+        }
 
         if (entity instanceof EntityPlayer) {
             EntityPlayer player = (EntityPlayer) entity;
@@ -431,6 +470,38 @@ public final class OrganTickController {
     }
 
     /**
+     * 判断已连接的末地水晶是否真正被摧毁，排除区块卸载、超距与跨维度造成的实体不可见。
+     */
+    private static boolean wasConnectedCrystalDestroyed(EntityLivingBase entity, IChestCavity chestCavity, double rangeSq) {
+        if (entity.world == null) {
+            return false;
+        }
+        int crystalId = chestCavity.getConnectedCrystalId();
+        if (crystalId < 0) {
+            return false;
+        }
+        Entity entityById = entity.world.getEntityByID(crystalId);
+        if (entityById instanceof EntityEnderCrystal) {
+            return entityById.isDead || !entityById.isEntityAlive();
+        }
+        if (chestCavity instanceof ChestCavityData) {
+            ChestCavityData data = (ChestCavityData) chestCavity;
+            EntityEnderCrystal ref = data.getConnectedCrystalRef();
+            if (ref != null) {
+                return ref.dimension == entity.dimension && ref.isDead;
+            }
+            BlockPos lastPos = data.getConnectedCrystalPos();
+            if (lastPos != null) {
+                if (!entity.world.isBlockLoaded(lastPos)) {
+                    return false;
+                }
+                return entity.getDistanceSq(lastPos) <= rangeSq;
+            }
+        }
+        return false;
+    }
+
+    /**
      * 按保存的实体 ID 获取当前连接的末地水晶。
      *
      * @param entity 持有胸腔的实体。
@@ -441,6 +512,12 @@ public final class OrganTickController {
         int crystalId = chestCavity.getConnectedCrystalId();
         if (crystalId < 0 || entity.world == null) {
             return null;
+        }
+        if (chestCavity instanceof ChestCavityData) {
+            int crystalDim = ((ChestCavityData) chestCavity).getConnectedCrystalDimension();
+            if (crystalDim != Integer.MIN_VALUE && crystalDim != entity.dimension) {
+                return null;
+            }
         }
         Entity entityById = entity.world.getEntityByID(crystalId);
         return entityById instanceof EntityEnderCrystal && entityById.isEntityAlive()
@@ -454,14 +531,17 @@ public final class OrganTickController {
      * @param entity 目标实体。
      * @return 最近的末地水晶；如果不存在则返回 `null`。
      */
-    private static EntityEnderCrystal findNearestCrystal(EntityLivingBase entity) {
-        AxisAlignedBB box = entity.getEntityBoundingBox().grow(CCConfig.CRYSTALSYNTHESIS_RANGE);
+    private static EntityEnderCrystal findNearestCrystal(EntityLivingBase entity, double range, double rangeSq) {
+        AxisAlignedBB box = entity.getEntityBoundingBox().grow(range);
         List<EntityEnderCrystal> crystals = entity.world.getEntitiesWithinAABB(EntityEnderCrystal.class, box);
         EntityEnderCrystal nearest = null;
         double nearestDistance = Double.MAX_VALUE;
         for (EntityEnderCrystal crystal : crystals) {
+            if (!crystal.isEntityAlive()) {
+                continue;
+            }
             double distance = crystal.getDistanceSq(entity);
-            if (distance < nearestDistance) {
+            if (distance <= rangeSq && distance < nearestDistance) {
                 nearest = crystal;
                 nearestDistance = distance;
             }

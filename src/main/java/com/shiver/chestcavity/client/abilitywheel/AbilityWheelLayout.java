@@ -50,6 +50,9 @@ final class AbilityWheelLayout {
      */
     static void updatePointerAbsolute(AbilityWheelState state, Minecraft minecraft,
                                       ScaledResolution resolution, int centerX, int centerY) {
+        if (minecraft.displayWidth <= 0 || minecraft.displayHeight <= 0) {
+            return;
+        }
         int mouseX = Mouse.getX() * resolution.getScaledWidth() / minecraft.displayWidth;
         int mouseY = resolution.getScaledHeight() - Mouse.getY() * resolution.getScaledHeight() / minecraft.displayHeight - 1;
 
@@ -58,9 +61,7 @@ final class AbilityWheelLayout {
 
         double length = Math.sqrt(pointerX * pointerX + pointerY * pointerY);
         if (length < AbilityWheelConstants.INNER_RADIUS) {
-            if (length < 1.0D) {
-                state.setPointer(0.0D, -AbilityWheelConstants.INNER_RADIUS);
-            } else {
+            if (length >= 1.0D) {
                 state.setPointer(pointerX / length * AbilityWheelConstants.INNER_RADIUS,
                         pointerY / length * AbilityWheelConstants.INNER_RADIUS);
             }
@@ -82,12 +83,21 @@ final class AbilityWheelLayout {
      * @return 指针对应的能力标识。
      */
     static String getAbilityAtPointer(AbilityWheelState state, List<String> abilities) {
-        if (state.getPointerX() * state.getPointerX() + state.getPointerY() * state.getPointerY()
-                < AbilityWheelConstants.INNER_RADIUS * AbilityWheelConstants.INNER_RADIUS) {
-            if (state.getHoveredAbility() != null) {
-                return state.getHoveredAbility();
+        if (abilities == null || abilities.isEmpty()) {
+            return null;
+        }
+        double deadzoneRadius = Math.max(0.0D, AbilityWheelConstants.INNER_RADIUS - 0.5D);
+        double distSq = state.getPointerX() * state.getPointerX() + state.getPointerY() * state.getPointerY();
+        if (distSq < deadzoneRadius * deadzoneRadius) {
+            String hovered = state.getHoveredAbility();
+            if (hovered != null && abilities.contains(hovered)) {
+                return hovered;
             }
-            return state.getSelectedAbility() == null ? abilities.get(0) : state.getSelectedAbility();
+            String selected = state.getSelectedAbility();
+            if (selected != null && abilities.contains(selected)) {
+                return selected;
+            }
+            return abilities.get(0);
         }
 
         double step = AbilityWheelConstants.TWO_PI / abilities.size();

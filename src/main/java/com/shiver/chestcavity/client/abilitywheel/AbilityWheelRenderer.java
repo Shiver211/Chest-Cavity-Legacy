@@ -66,6 +66,8 @@ final class AbilityWheelRenderer {
         GlStateManager.enableBlend();
         GlStateManager.disableTexture2D();
         GlStateManager.disableDepth();
+        GlStateManager.disableCull();
+        GlStateManager.shadeModel(GL11.GL_SMOOTH);
         GlStateManager.tryBlendFuncSeparate(
                 GlStateManager.SourceFactor.SRC_ALPHA,
                 GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA,
@@ -232,9 +234,12 @@ final class AbilityWheelRenderer {
      * 恢复形状渲染前的 OpenGL 状态。
      */
     private static void finishShapeRendering() {
+        GlStateManager.shadeModel(GL11.GL_FLAT);
+        GlStateManager.enableCull();
         GlStateManager.enableDepth();
         GlStateManager.enableTexture2D();
         GlStateManager.disableBlend();
+        GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
         GlStateManager.popMatrix();
     }
 
@@ -264,6 +269,8 @@ final class AbilityWheelRenderer {
                 GlStateManager.DestFactor.ZERO);
 
         fontRenderer.drawStringWithShadow(text, x - fontRenderer.getStringWidth(text) / 2.0F, y, finalColor);
+        GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
+        GlStateManager.disableBlend();
     }
 
     /**
@@ -290,5 +297,7 @@ final class AbilityWheelRenderer {
                 GlStateManager.SourceFactor.ONE,
                 GlStateManager.DestFactor.ZERO);
         fontRenderer.drawStringWithShadow(text, x, y, finalColor);
+        GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
+        GlStateManager.disableBlend();
     }
 }

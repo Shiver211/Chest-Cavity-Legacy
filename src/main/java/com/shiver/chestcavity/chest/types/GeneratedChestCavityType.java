@@ -1,5 +1,6 @@
 package com.shiver.chestcavity.chest.types;
 
+import com.shiver.chestcavity.capability.ChestCavityData;
 import com.shiver.chestcavity.chest.ChestCavityInventory;
 import com.shiver.chestcavity.chest.organs.OrganData;
 import com.shiver.chestcavity.chest.organs.OrganManager;
@@ -76,9 +77,9 @@ public class GeneratedChestCavityType implements ChestCavityType {
         if (columns <= 0 || rows <= 0) {
             return;
         }
-        this.columns = columns;
-        this.rows = rows;
-        int newSize = columns * rows;
+        this.columns = Math.min(columns, ChestCavityData.MAX_COLUMNS);
+        this.rows = Math.min(rows, ChestCavityData.MAX_ROWS);
+        int newSize = this.columns * this.rows;
         ChestCavityInventory newInventory = new ChestCavityInventory(newSize);
         if (defaultChestCavity != null) {
             for (int i = 0; i < Math.min(defaultChestCavity.size(), newSize); i++) {
@@ -86,7 +87,7 @@ public class GeneratedChestCavityType implements ChestCavityType {
             }
         }
         this.defaultChestCavity = newInventory;
-        this.forbiddenSlots.removeIf(slot -> slot >= newSize);
+        this.forbiddenSlots.removeIf(slot -> slot == null || slot < 0 || slot >= newSize);
         clearDerivedCache();
     }
 
@@ -147,7 +148,17 @@ public class GeneratedChestCavityType implements ChestCavityType {
      * @param defaultChestCavity 新的默认胸腔布局。
      */
     public void setDefaultChestCavity(ChestCavityInventory defaultChestCavity) {
-        this.defaultChestCavity = defaultChestCavity == null ? new ChestCavityInventory(columns * rows) : defaultChestCavity;
+        int targetSize = getSlotCount();
+        ChestCavityInventory aligned = new ChestCavityInventory(targetSize);
+        if (defaultChestCavity != null) {
+            int limit = Math.min(defaultChestCavity.size(), targetSize);
+            for (int i = 0; i < limit; i++) {
+                if (!isSlotForbidden(i)) {
+                    aligned.setStack(i, defaultChestCavity.getStack(i));
+                }
+            }
+        }
+        this.defaultChestCavity = aligned;
         clearDerivedCache();
     }
 
@@ -205,10 +216,15 @@ public class GeneratedChestCavityType implements ChestCavityType {
      * @param stack 要放入的物品。
      */
     public void setSlot(int index, ItemStack stack) {
-        if (index >= 0 && index < defaultChestCavity.size()) {
-            defaultChestCavity.setStack(index, stack == null ? ItemStack.EMPTY : stack.copy());
-            clearDerivedCache();
+        if (index < 0 || index >= defaultChestCavity.size()) {
+            return;
         }
+        ItemStack copy = stack == null || stack.isEmpty() ? ItemStack.EMPTY : stack.copy();
+        if (!copy.isEmpty() && isSlotForbidden(index)) {
+            return;
+        }
+        defaultChestCavity.setStack(index, copy);
+        clearDerivedCache();
     }
 
     /**
@@ -235,21 +251,42 @@ public class GeneratedChestCavityType implements ChestCavityType {
      */
     public void setForbiddenSlots(List<Integer> slots) {
         forbiddenSlots.clear();
+        int slotCount = getSlotCount();
         if (slots != null) {
-            forbiddenSlots.addAll(slots);
+            for (Integer slot : slots) {
+                if (slot != null && slot >= 0 && slot < slotCount && !forbiddenSlots.contains(slot)) {
+                    forbiddenSlots.add(slot);
+                    clearForbiddenSlotDefault(slot);
+                }
+            }
         }
         clearDerivedCache();
     }
 
     /**
-     * 添加一个禁止使用的槽位。
+     * 添加一个禁止使用的槽位，并清理该槽位已有默认物品。
      *
      * @param slot 槽位索引。
      */
     public void addForbiddenSlot(int slot) {
+        if (slot < 0 || slot >= getSlotCount()) {
+            return;
+        }
         if (!forbiddenSlots.contains(slot)) {
             forbiddenSlots.add(slot);
+            clearForbiddenSlotDefault(slot);
             clearDerivedCache();
+        }
+    }
+
+    /**
+     * 清理被标记为禁用槽位上的默认物品（子类如保底胸腔可按需覆写）。
+     *
+     * @param slot 被禁用的槽位索引。
+     */
+    protected void clearForbiddenSlotDefault(int slot) {
+        if (defaultChestCavity != null && slot >= 0 && slot < defaultChestCavity.size()) {
+            defaultChestCavity.setStack(slot, ItemStack.EMPTY);
         }
     }
 

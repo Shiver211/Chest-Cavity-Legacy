@@ -3,7 +3,6 @@ package com.shiver.chestcavity.api;
 import com.shiver.chestcavity.ability.ActiveOrganAbilities;
 import com.shiver.chestcavity.capability.IChestCavity;
 import net.minecraft.entity.player.EntityPlayerMP;
-import net.minecraft.nbt.NBTTagCompound;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -13,8 +12,6 @@ import java.util.Map;
  * 对外暴露主动能力注册和轮盘展示配置接口。
  */
 public final class AbilityApi {
-
-    private static final String COOLDOWNS_TAG = "ChestCavityAbilityCooldowns";
 
     private final Map<String, AbilityWheelEntry> wheelEntries = new LinkedHashMap<String, AbilityWheelEntry>();
     private Map<String, AbilityWheelEntry> syncedWheelEntries;
@@ -105,51 +102,14 @@ public final class AbilityApi {
      * @return `true` 表示能力成功发动。
      */
     private boolean activateWithCooldown(EntityPlayerMP player, IChestCavity chestCavity, String scoreId, int cooldownTicks, ActiveOrganAbilityHandler handler) {
-        if (player == null || isOnCooldown(player, scoreId)) {
+        if (player == null || chestCavity == null || chestCavity.getAbilityCooldown(scoreId) > 0) {
             return false;
         }
         boolean activated = handler.activate(player, new ChestCavityView(chestCavity));
-        if (activated) {
-            setCooldown(player, scoreId, cooldownTicks);
+        if (activated && cooldownTicks > 0) {
+            chestCavity.setAbilityCooldown(scoreId, cooldownTicks);
         }
         return activated;
-    }
-
-    /**
-     * 判断玩家的指定能力是否仍在冷却中。
-     *
-     * @param player 要检查的玩家。
-     * @param scoreId 能力分数标识。
-     * @return `true` 表示仍在冷却中。
-     */
-    private boolean isOnCooldown(EntityPlayerMP player, String scoreId) {
-        NBTTagCompound cooldowns = player.getEntityData().getCompoundTag(COOLDOWNS_TAG);
-        long expiresAt = cooldowns.getLong(scoreId);
-        long now = player.world.getTotalWorldTime();
-        if (expiresAt > now) {
-            return true;
-        }
-        if (expiresAt > 0L) {
-            cooldowns.removeTag(scoreId);
-            player.getEntityData().setTag(COOLDOWNS_TAG, cooldowns);
-        }
-        return false;
-    }
-
-    /**
-     * 为玩家记录一段新的能力冷却。
-     *
-     * @param player 要写入冷却的玩家。
-     * @param scoreId 能力分数标识。
-     * @param cooldownTicks 冷却时长。
-     */
-    private void setCooldown(EntityPlayerMP player, String scoreId, int cooldownTicks) {
-        if (cooldownTicks <= 0) {
-            return;
-        }
-        NBTTagCompound cooldowns = player.getEntityData().getCompoundTag(COOLDOWNS_TAG);
-        cooldowns.setLong(scoreId, player.world.getTotalWorldTime() + cooldownTicks);
-        player.getEntityData().setTag(COOLDOWNS_TAG, cooldowns);
     }
 
     /**

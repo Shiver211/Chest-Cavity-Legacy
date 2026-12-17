@@ -46,7 +46,9 @@ final class FurnacePoweredAbility implements ActiveOrganAbility {
         if (!FurnacePower.addFuelLayer(player, fuel.burnTime, furnacePowered)) {
             return false;
         }
-        consumeFuel(player, fuel);
+        if (!player.capabilities.isCreativeMode) {
+            consumeFuel(player, fuel);
+        }
         return true;
     }
 
@@ -87,6 +89,9 @@ final class FurnacePoweredAbility implements ActiveOrganAbility {
         ItemStack stack = fuel.stack;
         if (stack.getItem().hasContainerItem(stack)) {
             ItemStack container = stack.getItem().getContainerItem(stack);
+            if (container == null) {
+                container = ItemStack.EMPTY;
+            }
             stack.shrink(1);
             if (stack.isEmpty()) {
                 player.setHeldItem(fuel.hand, container);

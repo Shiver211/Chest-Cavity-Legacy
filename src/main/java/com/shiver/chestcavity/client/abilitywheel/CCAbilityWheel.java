@@ -22,11 +22,16 @@ public final class CCAbilityWheel {
     private final ScoreSummaryRenderer scoreSummaryRenderer = new ScoreSummaryRenderer();
 
     /**
-     * 返回当前轮盘选中的能力标识。
+     * 返回当前轮盘选中的能力标识（自动同步当前可用技能列表与默认选中项）。
      *
-     * @return 当前选中的能力标识。
+     * @return 当前选中的能力标识；若玩家当前无可用主动能力则返回 `null`。
      */
     public static String getSelectedAbility() {
+        Minecraft minecraft = Minecraft.getMinecraft();
+        if (minecraft != null && minecraft.player != null) {
+            List<String> availableAbilities = AbilityWheelAbilities.getAvailableAbilities(minecraft);
+            STATE.ensureSelectedAbilityAvailable(availableAbilities);
+        }
         return STATE.getSelectedAbility();
     }
 

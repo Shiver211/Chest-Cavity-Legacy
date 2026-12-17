@@ -64,8 +64,13 @@ final class SilkAbility implements ActiveOrganAbility {
             exhaustionCost += 4;
         }
         if (strings > 0) {
-            player.world.spawnEntity(new EntityItem(player.world, player.posX, player.posY + 0.5D, player.posZ,
-                    new ItemStack(Items.STRING, strings)));
+            int remainingStrings = strings;
+            while (remainingStrings > 0) {
+                int batch = Math.min(remainingStrings, 64);
+                player.world.spawnEntity(new EntityItem(player.world, player.posX, player.posY + 0.5D, player.posZ,
+                        new ItemStack(Items.STRING, batch)));
+                remainingStrings -= batch;
+            }
         }
         if (exhaustionCost <= 0) {
             return false;

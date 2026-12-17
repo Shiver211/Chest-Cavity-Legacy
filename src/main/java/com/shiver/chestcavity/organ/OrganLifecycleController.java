@@ -1,5 +1,6 @@
 package com.shiver.chestcavity.organ;
 
+import com.shiver.chestcavity.capability.ChestCavityData;
 import com.shiver.chestcavity.capability.ChestCavityHelper;
 import com.shiver.chestcavity.capability.IChestCavity;
 import com.shiver.chestcavity.chest.organs.OrganData;
@@ -217,7 +218,7 @@ public final class OrganLifecycleController {
         boolean keepInventory = owner != null && owner.world != null && owner.world.getGameRules().getBoolean("keepInventory");
         if (com.shiver.chestcavity.config.CCConfig.KEEP_CHEST_CAVITY || keepInventory) {
             ChestCavityHelper.recalculateOrganScores(newCavity);
-            insertWelfareOrgans(newCavity);
+            insertWelfareOrgans(newCavity, true);
             ChestCavityHelper.recalculateOrganScores(newCavity);
             applyAndSyncScoreChanges(newCavity);
             return;
@@ -253,7 +254,7 @@ public final class OrganLifecycleController {
             }
         }
         ChestCavityHelper.recalculateOrganScores(newCavity);
-        insertWelfareOrgans(newCavity);
+        insertWelfareOrgans(newCavity, true);
         ChestCavityHelper.recalculateOrganScores(newCavity);
         applyAndSyncScoreChanges(newCavity);
     }
@@ -264,21 +265,31 @@ public final class OrganLifecycleController {
      * @param chestCavity 要处理的胸腔数据。
      */
     public static void insertWelfareOrgans(IChestCavity chestCavity) {
-        if (chestCavity == null) {
+        insertWelfareOrgans(chestCavity, false);
+    }
+
+    /**
+     * 检查并为缺失核心生命维持器官的胸腔补充福利救济器官。
+     *
+     * @param chestCavity 要处理的胸腔数据。
+     * @param deferDrops 是否将满仓被挤出的器官延迟至重生完成事件返还。
+     */
+    public static void insertWelfareOrgans(IChestCavity chestCavity, boolean deferDrops) {
+        if (chestCavity == null || !chestCavity.isOpened()) {
             return;
         }
         // urgently essential organs are: heart, spine, lung, and just a touch of strength
         if (chestCavity.getOrganScore(CCOrganScores.HEALTH) <= 0.0F) {
-            forcefullyAddOrgan(chestCavity, new ItemStack(CCItems.ROTTEN_HEART), 4);
+            forcefullyAddOrgan(chestCavity, new ItemStack(CCItems.ROTTEN_HEART), 4, deferDrops);
         }
         if (chestCavity.getOrganScore(CCOrganScores.BREATH_RECOVERY) <= 0.0F) {
-            forcefullyAddOrgan(chestCavity, new ItemStack(CCItems.ROTTEN_LUNG), 3);
+            forcefullyAddOrgan(chestCavity, new ItemStack(CCItems.ROTTEN_LUNG), 3, deferDrops);
         }
         if (chestCavity.getOrganScore(CCOrganScores.NERVES) <= 0.0F) {
-            forcefullyAddOrgan(chestCavity, new ItemStack(CCItems.ROTTEN_SPINE), 13);
+            forcefullyAddOrgan(chestCavity, new ItemStack(CCItems.ROTTEN_SPINE), 13, deferDrops);
         }
         if (chestCavity.getOrganScore(CCOrganScores.STRENGTH) <= 0.0F) {
-            forcefullyAddOrgan(chestCavity, new ItemStack(Items.ROTTEN_FLESH, 16), 0);
+            forcefullyAddOrgan(chestCavity, new ItemStack(Items.ROTTEN_FLESH, 16), 0, deferDrops);
         }
     }
 
@@ -290,12 +301,29 @@ public final class OrganLifecycleController {
      * @param preferredSlot 优先放置或替换的推荐槽位。
      */
     public static void forcefullyAddOrgan(IChestCavity chestCavity, ItemStack stack, int preferredSlot) {
+        forcefullyAddOrgan(chestCavity, stack, preferredSlot, false);
+    }
+
+    /**
+     * 强行将器官加入胸腔，跳过禁用槽位并优先避免替换保留器官；若胸腔已满则妥善返还或延迟返还被挤出的旧物品。
+     *
+     * @param chestCavity 目标胸腔数据。
+     * @param stack 要放入的器官物品。
+     * @param preferredSlot 优先放置或替换的推荐槽位。
+     * @param deferDrops 是否将掉落/返还延迟至玩家重生完成事件。
+     */
+    public static void forcefullyAddOrgan(IChestCavity chestCavity, ItemStack stack, int preferredSlot, boolean deferDrops) {
         if (chestCavity == null || stack == null || stack.isEmpty()) {
             return;
         }
+        int slotCount = chestCavity.getSlotCount();
+        if (slotCount <= 0) {
+            return;
+        }
 
-        // 1. 若推荐槽位为空，直接放入推荐槽位
-        if (preferredSlot >= 0 && preferredSlot < chestCavity.getSlotCount()) {
+        // 1. 若推荐槽位合法、未禁用且为空，直接放入推荐槽位
+        if (preferredSlot >= 0 && preferredSlot < slotCount
+                && !ChestCavityHelper.isSlotForbidden(chestCavity, preferredSlot)) {
             ItemStack inPreferred = chestCavity.getOrgan(preferredSlot);
             if (inPreferred.isEmpty()) {
                 chestCavity.setOrgan(preferredSlot, stack.copy());
@@ -303,45 +331,115 @@ public final class OrganLifecycleController {
             }
         }
 
-        // 2. 若存在同类可堆叠物品，合并堆叠
-        for (int i = 0; i < chestCavity.getSlotCount(); i++) {
+        // 2. 若未禁用槽位存在同类可堆叠物品，合并堆叠
+        for (int i = 0; i < slotCount; i++) {
+            if (ChestCavityHelper.isSlotForbidden(chestCavity, i)) {
+                continue;
+            }
             ItemStack existing = chestCavity.getOrgan(i);
             if (!existing.isEmpty() && existing.isItemEqual(stack) && ItemStack.areItemStackTagsEqual(existing, stack)) {
                 int maxStack = Math.min(existing.getMaxStackSize(), 64);
                 if (existing.getCount() + stack.getCount() <= maxStack) {
-                    existing.grow(stack.getCount());
-                    chestCavity.setOrgan(i, existing);
+                    ItemStack merged = existing.copy();
+                    merged.grow(stack.getCount());
+                    chestCavity.setOrgan(i, merged);
                     return;
                 }
             }
         }
 
-        // 3. 寻找第一个空槽位放入
-        for (int i = 0; i < chestCavity.getSlotCount(); i++) {
-            if (chestCavity.getOrgan(i).isEmpty()) {
+        // 3. 寻找第一个未禁用的空槽位放入
+        for (int i = 0; i < slotCount; i++) {
+            if (!ChestCavityHelper.isSlotForbidden(chestCavity, i) && chestCavity.getOrgan(i).isEmpty()) {
                 chestCavity.setOrgan(i, stack.copy());
                 return;
             }
         }
 
-        // 4. 胸腔已满，替换推荐槽位，将被挤出物品返还玩家背包或掉落
-        int targetSlot = (preferredSlot >= 0 && preferredSlot < chestCavity.getSlotCount()) ? preferredSlot : 0;
+        // 4. 胸腔已满，挑选未禁用的替换槽位，优先避免覆盖带 O 型阴性 II+ 的保留器官
+        int targetSlot = findReplacementSlot(chestCavity, preferredSlot);
+        if (targetSlot < 0) {
+            return;
+        }
         ItemStack oldStack = chestCavity.getOrgan(targetSlot);
+        ItemStack oldCopy = oldStack.isEmpty() ? ItemStack.EMPTY : oldStack.copy();
         chestCavity.setOrgan(targetSlot, stack.copy());
 
-        if (!oldStack.isEmpty()) {
+        if (!oldCopy.isEmpty()) {
             EntityLivingBase owner = chestCavity.getOwner();
-            if (owner != null && owner.world != null && !owner.world.isRemote) {
-                boolean keepInventory = owner.world.getGameRules().getBoolean("keepInventory");
-                if (keepInventory && owner instanceof EntityPlayer) {
-                    EntityPlayer player = (EntityPlayer) owner;
-                    if (!player.inventory.addItemStackToInventory(oldStack)) {
-                        owner.entityDropItem(oldStack, 0.0F);
-                    }
-                } else {
-                    owner.entityDropItem(oldStack, 0.0F);
-                }
+            if (deferDrops && owner instanceof EntityPlayer && chestCavity instanceof ChestCavityData) {
+                ((ChestCavityData) chestCavity).addPendingRespawnReturn(oldCopy);
+                return;
             }
+            returnDisplacedOrgan(owner, oldCopy);
+        }
+    }
+
+    /**
+     * 在玩家重生后将克隆阶段暂存的被挤出器官返还到玩家背包或安全掉落于重生点。
+     *
+     * @param player 已完成重生的玩家。
+     */
+    public static void deliverPendingRespawnReturns(EntityPlayer player) {
+        if (player == null || player.world == null || player.world.isRemote) {
+            return;
+        }
+        IChestCavity chestCavity = ChestCavityHelper.getOrNull(player);
+        if (!(chestCavity instanceof ChestCavityData)) {
+            return;
+        }
+        ChestCavityData data = (ChestCavityData) chestCavity;
+        if (!data.hasPendingRespawnReturns()) {
+            return;
+        }
+        for (ItemStack stack : data.drainPendingRespawnReturns()) {
+            returnDisplacedOrgan(player, stack);
+        }
+    }
+
+    private static int findReplacementSlot(IChestCavity chestCavity, int preferredSlot) {
+        int slotCount = chestCavity.getSlotCount();
+        if (preferredSlot >= 0 && preferredSlot < slotCount
+                && !ChestCavityHelper.isSlotForbidden(chestCavity, preferredSlot)
+                && !isPreservedOrgan(chestCavity.getOrgan(preferredSlot))) {
+            return preferredSlot;
+        }
+        int fallbackNonForbidden = -1;
+        if (preferredSlot >= 0 && preferredSlot < slotCount
+                && !ChestCavityHelper.isSlotForbidden(chestCavity, preferredSlot)) {
+            fallbackNonForbidden = preferredSlot;
+        }
+        for (int i = 0; i < slotCount; i++) {
+            if (ChestCavityHelper.isSlotForbidden(chestCavity, i)) {
+                continue;
+            }
+            if (fallbackNonForbidden < 0) {
+                fallbackNonForbidden = i;
+            }
+            if (!isPreservedOrgan(chestCavity.getOrgan(i))) {
+                return i;
+            }
+        }
+        return fallbackNonForbidden;
+    }
+
+    private static boolean isPreservedOrgan(ItemStack stack) {
+        return stack != null && !stack.isEmpty()
+                && EnchantmentHelper.getEnchantmentLevel(CCEnchantments.O_NEGATIVE, stack) >= 2;
+    }
+
+    private static void returnDisplacedOrgan(EntityLivingBase owner, ItemStack oldStack) {
+        if (owner == null || owner.world == null || owner.world.isRemote || oldStack == null || oldStack.isEmpty()) {
+            return;
+        }
+        boolean keepInventory = owner.world.getGameRules().getBoolean("keepInventory");
+        if ((keepInventory || isPreservedOrgan(oldStack)) && owner instanceof EntityPlayer) {
+            EntityPlayer player = (EntityPlayer) owner;
+            if (!player.inventory.addItemStackToInventory(oldStack)) {
+                owner.entityDropItem(oldStack, 0.0F);
+            }
+        } else {
+            owner.entityDropItem(oldStack, 0.0F);
         }
     }
 

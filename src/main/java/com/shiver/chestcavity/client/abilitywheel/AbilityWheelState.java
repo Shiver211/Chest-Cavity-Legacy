@@ -152,8 +152,16 @@ final class AbilityWheelState {
      * @param abilities 当前可用能力列表。
      */
     void ensureSelectedAbilityAvailable(List<String> abilities) {
-        if (!abilities.contains(selectedAbility) && !abilities.isEmpty()) {
+        if (abilities == null || abilities.isEmpty()) {
+            selectedAbility = null;
+            hoveredAbility = null;
+            return;
+        }
+        if (!abilities.contains(selectedAbility)) {
             selectedAbility = abilities.get(0);
+        }
+        if (hoveredAbility != null && !abilities.contains(hoveredAbility)) {
+            hoveredAbility = null;
         }
     }
 

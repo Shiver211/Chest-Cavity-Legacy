@@ -2,8 +2,12 @@ package com.shiver.chestcavity.event;
 
 import com.shiver.chestcavity.ChestCavityLegacy;
 import com.shiver.chestcavity.Tags;
+import com.shiver.chestcavity.capability.ChestCavityHelper;
+import com.shiver.chestcavity.capability.IChestCavity;
 import com.shiver.chestcavity.config.CCConfig;
 import com.shiver.chestcavity.network.ChestCavityNetwork;
+import com.shiver.chestcavity.organ.OrganLifecycleController;
+import com.shiver.chestcavity.organ.OrganTickController;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraftforge.event.entity.player.PlayerEvent;
@@ -46,6 +50,7 @@ public final class ChestCavityNetworkEvents {
     public static void playerRespawn(net.minecraftforge.fml.common.gameevent.PlayerEvent.PlayerRespawnEvent event) {
         if (event.player instanceof EntityPlayerMP) {
             EntityPlayerMP player = (EntityPlayerMP) event.player;
+            OrganLifecycleController.deliverPendingRespawnReturns(player);
             ChestCavityNetwork.sendServerDataSync(player);
             ChestCavityNetwork.sendOrganDataSync(player);
             ChestCavityNetwork.sendMovementConfig(player);
@@ -54,7 +59,7 @@ public final class ChestCavityNetworkEvents {
     }
 
     /**
-     * 玩家跨维度切换完成后，重新同步胸腔数据与运动配置。
+     * 玩家跨维度切换完成后，断开旧维度水晶连接并重新同步胸腔数据与运动配置。
      *
      * @param event 玩家切换维度事件。
      */
@@ -62,6 +67,10 @@ public final class ChestCavityNetworkEvents {
     public static void playerChangedDimension(net.minecraftforge.fml.common.gameevent.PlayerEvent.PlayerChangedDimensionEvent event) {
         if (event.player instanceof EntityPlayerMP) {
             EntityPlayerMP player = (EntityPlayerMP) event.player;
+            IChestCavity chestCavity = ChestCavityHelper.getOrNull(player);
+            if (chestCavity != null) {
+                OrganTickController.disconnectCrystal(chestCavity);
+            }
             ChestCavityNetwork.sendChestCavitySyncTo(player, player);
             ChestCavityNetwork.sendMovementConfig(player);
         }

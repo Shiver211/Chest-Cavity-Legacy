@@ -62,7 +62,7 @@ public abstract class CrTOrganChangeEvent {
      */
     @ZenGetter("world")
     public IWorld getWorld() {
-        return entity == null ? null : new MCWorld(entity.world);
+        return entity == null || entity.world == null ? null : new MCWorld(entity.world);
     }
 
     /**
@@ -116,6 +116,6 @@ public abstract class CrTOrganChangeEvent {
      */
     @ZenGetter("isServer")
     public boolean isServer() {
-        return entity != null && !entity.world.isRemote;
+        return entity != null && entity.world != null && !entity.world.isRemote;
     }
 }

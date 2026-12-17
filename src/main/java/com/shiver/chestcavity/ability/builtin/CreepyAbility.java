@@ -16,6 +16,7 @@ import net.minecraft.util.math.MathHelper;
 final class CreepyAbility implements ActiveOrganAbility {
 
     static final CreepyAbility INSTANCE = new CreepyAbility();
+    private static final float MAX_EXPLOSION_STRENGTH = 12.0F;
 
     private CreepyAbility() {
     }
@@ -39,8 +40,10 @@ final class CreepyAbility implements ActiveOrganAbility {
             return false;
         }
 
-        float strength = MathHelper.sqrt(explosive);
-        ChestCavityHelper.destroyOrgansWithScore(chestCavity, CCOrganScores.EXPLOSIVE);
+        float strength = Math.min(MAX_EXPLOSION_STRENGTH, MathHelper.sqrt(explosive));
+        if (!player.capabilities.isCreativeMode) {
+            ChestCavityHelper.destroyOrgansWithScore(chestCavity, CCOrganScores.EXPLOSIVE);
+        }
         player.world.createExplosion(player, player.posX, player.posY, player.posZ, strength, false);
         if (player.isEntityAlive()) {
             player.addPotionEffect(new PotionEffect(CCPotions.EXPLOSION_COOLDOWN,

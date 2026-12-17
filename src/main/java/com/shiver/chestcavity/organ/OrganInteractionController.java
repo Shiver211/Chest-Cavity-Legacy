@@ -94,10 +94,12 @@ public final class OrganInteractionController {
         float silk = chestCavity.getOrganScore(CCOrganScores.SILK);
 
         boolean dropped = false;
-        int webs = (int) silk / 2;
-        if (webs > 0) {
+        int remainingWebs = (int) silk / 2;
+        while (remainingWebs > 0) {
+            int batch = Math.min(remainingWebs, 64);
             entity.world.spawnEntity(new EntityItem(entity.world, entity.posX, entity.posY, entity.posZ,
-                    new ItemStack(Blocks.WEB, webs)));
+                    new ItemStack(Blocks.WEB, batch)));
+            remainingWebs -= batch;
             dropped = true;
         }
         if (silk % 2.0F >= 1.0F) {
@@ -128,12 +130,18 @@ public final class OrganInteractionController {
         if (silkScore >= 2.0F) {
             BlockPos pos = new BlockPos(entity).offset(entity.getHorizontalFacing().getOpposite());
             if (entity.world.isAirBlock(pos)) {
-                if (silkScore >= 3.0F && entity.world.setBlockState(pos, Blocks.WOOL.getDefaultState(), 2)) {
-                    exhaustionCost = 16;
-                    silkScore -= 3.0F;
-                } else if (entity.world.setBlockState(pos, Blocks.WEB.getDefaultState(), 2)) {
-                    exhaustionCost = 8;
-                    silkScore -= 2.0F;
+                boolean canEdit = !(entity instanceof EntityPlayer)
+                        || (((EntityPlayer) entity).capabilities.allowEdit
+                        && entity.world.isBlockModifiable((EntityPlayer) entity, pos)
+                        && ((EntityPlayer) entity).canPlayerEdit(pos, net.minecraft.util.EnumFacing.UP, ItemStack.EMPTY));
+                if (canEdit) {
+                    if (silkScore >= 3.0F && entity.world.setBlockState(pos, Blocks.WOOL.getDefaultState(), 3)) {
+                        exhaustionCost = 16;
+                        silkScore -= 3.0F;
+                    } else if (entity.world.setBlockState(pos, Blocks.WEB.getDefaultState(), 3)) {
+                        exhaustionCost = 8;
+                        silkScore -= 2.0F;
+                    }
                 }
             }
         }

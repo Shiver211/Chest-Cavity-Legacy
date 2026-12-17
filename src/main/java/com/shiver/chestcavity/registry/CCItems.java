@@ -179,7 +179,7 @@ public final class CCItems {
     private static final Item SHIFTING_LEAVES = register("shifting_leaves", basicItem(16), CCTabs.MAIN);
     private static final Item SHULKER_SPLEEN = register("shulker_spleen", basicItem(1), CCTabs.MAIN);
 
-    public static final Item FURNACE_POWER = register("furnace_power", food(1, 0.6F, 64, false), CCTabs.MAIN);
+    public static final Item FURNACE_POWER = register("furnace_power", food(1, 0.6F, 64, false), null);
 
     private CCItems() {
     }

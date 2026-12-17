@@ -42,7 +42,7 @@ public final class DropApi {
      * @param value 掉落概率。
      */
     public void setDropProbability(ResourceLocation entityId, float value) {
-        if (entityId != null) {
+        if (entityId != null && !Float.isNaN(value) && !Float.isInfinite(value)) {
             table(entityId).probability = Math.max(0.0F, Math.min(1.0F, value));
         }
     }
@@ -91,7 +91,7 @@ public final class DropApi {
         if (table == null || table.entries.isEmpty() || random == null) {
             return result;
         }
-        if (random.nextFloat() > table.probability) {
+        if (table.probability <= 0.0F || random.nextFloat() >= table.probability) {
             return result;
         }
         DropEntry entry = table.roll(random);
@@ -130,21 +130,42 @@ public final class DropApi {
          * @return 抽中的掉落项；如果无法抽取则返回 `null`。
          */
         private DropEntry roll(Random random) {
-            int totalWeight = 0;
+            long totalWeight = 0L;
             for (DropEntry entry : entries) {
-                totalWeight += entry.weight;
+                if (entry.weight > 0) {
+                    totalWeight += entry.weight;
+                }
             }
-            if (totalWeight <= 0) {
+            if (totalWeight <= 0L) {
                 return null;
             }
-            int roll = random.nextInt(totalWeight);
+            long roll = nextLong(random, totalWeight);
             for (DropEntry entry : entries) {
+                if (entry.weight <= 0) {
+                    continue;
+                }
                 roll -= entry.weight;
-                if (roll < 0) {
+                if (roll < 0L) {
                     return entry;
                 }
             }
             return null;
+        }
+
+        private static long nextLong(Random random, long bound) {
+            if (bound <= Integer.MAX_VALUE) {
+                return random.nextInt((int) bound);
+            }
+            long r = random.nextLong();
+            long m = bound - 1L;
+            if ((bound & m) == 0L) {
+                return r & m;
+            }
+            long u = r >>> 1;
+            while (u + m - (r = u % bound) < 0L) {
+                u = random.nextLong() >>> 1;
+            }
+            return r;
         }
     }
 

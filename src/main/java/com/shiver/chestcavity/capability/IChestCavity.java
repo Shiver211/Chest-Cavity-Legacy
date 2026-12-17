@@ -395,6 +395,31 @@ public interface IChestCavity {
     void clearProjectileQueue();
 
     /**
+     * 返回指定自定义主动能力的剩余冷却 tick 数。
+     *
+     * @param abilityId 能力标识。
+     * @return 剩余冷却 tick；0 表示未在冷却中。
+     */
+    default int getAbilityCooldown(String abilityId) {
+        return 0;
+    }
+
+    /**
+     * 设置指定自定义主动能力的剩余冷却 tick 数。
+     *
+     * @param abilityId 能力标识。
+     * @param ticks 冷却时长（<= 0 表示清除冷却）。
+     */
+    default void setAbilityCooldown(String abilityId, int ticks) {
+    }
+
+    /**
+     * 每服务端 tick 递减一次全部自定义主动能力的剩余冷却时间。
+     */
+    default void tickAbilityCooldowns() {
+    }
+
+    /**
      * 从另一个胸腔数据实例复制全部状态。
      *
      * @param other 用作数据源的胸腔实例。

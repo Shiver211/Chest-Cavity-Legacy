@@ -118,10 +118,8 @@ public final class OrganDropController {
 
         for (int i = 0; i < rolls && !remaining.isEmpty(); i++) {
             ItemStack rolledItem = remaining.remove(random.nextInt(remaining.size())).copy();
-            int count = 1;
-            if (rolledItem.getCount() > 1) {
-                count += random.nextInt(rolledItem.getMaxStackSize());
-            }
+            int maxCount = Math.min(rolledItem.getCount(), rolledItem.getMaxStackSize());
+            int count = maxCount > 1 ? 1 + random.nextInt(maxCount) : 1;
             rolledItem.setCount(count);
             loot.add(rolledItem);
         }

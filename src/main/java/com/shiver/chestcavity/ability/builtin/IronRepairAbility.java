@@ -54,7 +54,10 @@ final class IronRepairAbility implements ActiveOrganAbility {
                 Math.max(1, Math.round(CCConfig.IRON_REPAIR_COOLDOWN / ironRepair)), 0, false, false));
         player.world.playSound(null, player.posX, player.posY, player.posZ,
                 SoundEvents.BLOCK_ANVIL_USE, SoundCategory.PLAYERS, 0.75F, 1.0F);
-        material.shrink(1);
+        if (!player.capabilities.isCreativeMode) {
+            material.shrink(1);
+            player.openContainer.detectAndSendChanges();
+        }
         return true;
     }
 

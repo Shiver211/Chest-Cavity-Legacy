@@ -171,7 +171,7 @@ public final class DataLoaders {
      * @param type 胸腔类型对象。
      */
     public static void registerType(String id, ChestCavityType type) {
-        if (id != null && type != null) {
+        if (id != null && type != null && !FALLBACK_ID.equals(id)) {
             CHEST_CAVITY_TYPES.put(id, type);
             dataVersion++;
         }
@@ -704,6 +704,13 @@ public final class DataLoaders {
         if (json.has("dropRateMultiplier")) {
             type.setDropRateMultiplier(json.get("dropRateMultiplier").getAsFloat());
         }
+        if (FALLBACK_ID.equals(typeId)) {
+            ChestCavityLegacy.LOGGER.warn("Ignoring chest cavity type definition '{}' from {} because '{}' is reserved.", typeId, id, FALLBACK_ID);
+            return;
+        }
+        if (CHEST_CAVITY_TYPES.containsKey(typeId)) {
+            ChestCavityLegacy.LOGGER.warn("Duplicate chest cavity type id '{}' from {}; overriding previous definition.", typeId, id);
+        }
         registerType(typeId, type);
     }
 
@@ -797,7 +804,6 @@ public final class DataLoaders {
                     continue;
                 }
 
-                int count = object.has("count") ? object.get("count").getAsInt() : item.getItemStackLimit();
                 if (!metaSpecified) {
                     if (object.has("meta")) {
                         try {
@@ -813,7 +819,12 @@ public final class DataLoaders {
                         }
                     }
                 }
-                inventory.setStack(position, new ItemStack(item, count, Math.max(0, meta)));
+                int safeMeta = Math.max(0, meta);
+                ItemStack probe = new ItemStack(item, 1, safeMeta);
+                int maxStack = Math.max(1, probe.getMaxStackSize());
+                int rawCount = object.has("count") ? object.get("count").getAsInt() : maxStack;
+                int count = Math.max(1, Math.min(rawCount, maxStack));
+                inventory.setStack(position, new ItemStack(item, count, safeMeta));
             } catch (Exception e) {
                 ChestCavityLegacy.LOGGER.warn("Unable to parse defaultChestCavity entry {} in {}.", index, id, e);
             }

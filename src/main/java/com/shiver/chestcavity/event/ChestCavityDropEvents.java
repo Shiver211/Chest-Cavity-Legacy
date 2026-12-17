@@ -5,7 +5,9 @@ import com.shiver.chestcavity.api.ChestCavityApis;
 import com.shiver.chestcavity.capability.ChestCavityHelper;
 import com.shiver.chestcavity.capability.IChestCavity;
 import com.shiver.chestcavity.config.CCConfig;
+import com.shiver.chestcavity.registry.CCEnchantments;
 import com.shiver.chestcavity.registry.CCItems;
+import net.minecraft.enchantment.EnchantmentHelper;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityList;
 import net.minecraft.entity.EntityLivingBase;
@@ -40,6 +42,7 @@ public final class ChestCavityDropEvents {
 
     private static final LootCondition[] NO_CONDITIONS = new LootCondition[0];
     private static final LootFunction[] NO_FUNCTIONS = new LootFunction[0];
+    private static final ResourceLocation PLAYER_ENTITY_ID = new ResourceLocation("minecraft", "player");
 
     private ChestCavityDropEvents() {
     }
@@ -115,15 +118,26 @@ public final class ChestCavityDropEvents {
      * @param event 生物掉落事件。
      */
     static void addApiDrops(LivingDropsEvent event) {
-        ResourceLocation entityId = EntityList.getKey(event.getEntityLiving());
+        EntityLivingBase entity = event.getEntityLiving();
+        if (entity == null || entity.world == null) {
+            return;
+        }
+        Entity trueSource = event.getSource() == null ? null : event.getSource().getTrueSource();
+        EntityLivingBase killer = trueSource instanceof EntityLivingBase ? (EntityLivingBase) trueSource : null;
+        if (killer != null && EnchantmentHelper.getMaxEnchantmentLevel(CCEnchantments.TOMOPHOBIA, killer) > 0) {
+            return;
+        }
+        ResourceLocation entityId = entity instanceof EntityPlayer
+                ? PLAYER_ENTITY_ID
+                : EntityList.getKey(entity);
         if (entityId == null) {
             return;
         }
-        for (ItemStack stack : ChestCavityApis.DROPS.generateDrops(entityId, event.getEntityLiving(), event.getEntityLiving().world.rand)) {
-            event.getDrops().add(new EntityItem(event.getEntityLiving().world,
-                    event.getEntityLiving().posX,
-                    event.getEntityLiving().posY,
-                    event.getEntityLiving().posZ,
+        for (ItemStack stack : ChestCavityApis.DROPS.generateDrops(entityId, entity, entity.world.rand)) {
+            event.getDrops().add(new EntityItem(entity.world,
+                    entity.posX,
+                    entity.posY,
+                    entity.posZ,
                     stack));
         }
     }

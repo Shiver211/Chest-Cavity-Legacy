@@ -5,15 +5,20 @@ import com.shiver.chestcavity.data.DataLoaders;
 import com.shiver.chestcavity.network.ChestCavityNetwork;
 import com.shiver.chestcavity.ui.ChestCavityUiBridge;
 import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.entity.item.EntityEnderCrystal;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 import net.minecraft.util.NonNullList;
+import net.minecraft.util.math.BlockPos;
 import net.minecraftforge.common.util.Constants;
 import net.minecraftforge.items.IItemHandlerModifiable;
 
+import java.lang.ref.WeakReference;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedList;
+import java.util.List;
 import java.util.Map;
 import java.util.Queue;
 import java.util.UUID;
@@ -27,6 +32,7 @@ public class ChestCavityData implements IChestCavity {
     public static final int MAX_COLUMNS = 18;
     public static final int MAX_ROWS = 12;
     public static final int MAX_SLOT_COUNT = MAX_COLUMNS * MAX_ROWS;
+    public static final int MAX_PROJECTILE_QUEUE_SIZE = 32;
 
     private EntityLivingBase owner;
     private boolean opened;
@@ -50,7 +56,12 @@ public class ChestCavityData implements IChestCavity {
     private int furnaceProgress;
     private int photosynthesisProgress;
     private int connectedCrystalId = -1;
+    private transient int connectedCrystalDimension = Integer.MIN_VALUE;
+    private transient BlockPos connectedCrystalPos;
+    private transient WeakReference<EntityEnderCrystal> connectedCrystalRef;
+    private transient final List<ItemStack> pendingRespawnReturns = new ArrayList<>();
     private final Queue<String> projectileQueue = new LinkedList<>();
+    private final Map<String, Integer> abilityCooldowns = new HashMap<>();
     private boolean scoresDirty = true;
     private boolean scoreChanges = true;
     private int cleanDataVersion = -1;
@@ -127,9 +138,7 @@ public class ChestCavityData implements IChestCavity {
         if (organs.size() == newSize) {
             return;
         }
-        if (newSize < organs.size()) {
-            ChestCavityUiBridge.closeViewers(owner);
-        }
+        ChestCavityUiBridge.closeViewers(owner);
         NonNullList<ItemStack> newOrgans = NonNullList.withSize(newSize, ItemStack.EMPTY);
         for (int i = 0; i < Math.min(organs.size(), newSize); i++) {
             newOrgans.set(i, organs.get(i));
@@ -207,14 +216,19 @@ public class ChestCavityData implements IChestCavity {
             resetDimensions();
             return;
         }
+        int oldColumns = getColumns();
+        int oldRows = getRows();
         int clampedColumns = Math.min(columns, MAX_COLUMNS);
         int clampedRows = Math.min(rows, MAX_ROWS);
-        boolean dimensionsChanged = this.customColumns != clampedColumns || this.customRows != clampedRows;
+        boolean dimensionsChanged = oldColumns != clampedColumns || oldRows != clampedRows
+                || this.customColumns != clampedColumns || this.customRows != clampedRows;
         this.customColumns = clampedColumns;
         this.customRows = clampedRows;
         setSlotCount(clampedColumns * clampedRows);
         if (dimensionsChanged) {
-            ChestCavityUiBridge.closeViewers(owner);
+            if (oldColumns != clampedColumns || oldRows != clampedRows) {
+                ChestCavityUiBridge.closeViewers(owner);
+            }
             markScoresDirty();
             if (owner != null && owner.world != null && !owner.world.isRemote) {
                 ChestCavityHelper.recalculateOrganScores(this);
@@ -226,13 +240,19 @@ public class ChestCavityData implements IChestCavity {
     @Override
     public void resetDimensions() {
         boolean hadCustom = hasCustomDimensions();
+        int oldColumns = getColumns();
+        int oldRows = getRows();
         this.customColumns = -1;
         this.customRows = -1;
         ChestCavityType type = ChestCavityHelper.getChestCavityType(this);
         int targetSize = type != null ? type.getSlotCount() : DEFAULT_SLOT_COUNT;
         setSlotCount(targetSize);
-        if (hadCustom) {
-            ChestCavityUiBridge.closeViewers(owner);
+        int newColumns = getColumns();
+        int newRows = getRows();
+        if (hadCustom || oldColumns != newColumns || oldRows != newRows) {
+            if (oldColumns != newColumns || oldRows != newRows) {
+                ChestCavityUiBridge.closeViewers(owner);
+            }
             markScoresDirty();
             if (owner != null && owner.world != null && !owner.world.isRemote) {
                 ChestCavityHelper.recalculateOrganScores(this);
@@ -616,6 +636,58 @@ public class ChestCavityData implements IChestCavity {
     @Override
     public void setConnectedCrystalId(int entityId) {
         connectedCrystalId = entityId;
+        if (entityId < 0) {
+            connectedCrystalDimension = Integer.MIN_VALUE;
+            connectedCrystalPos = null;
+            connectedCrystalRef = null;
+        }
+    }
+
+    /**
+     * 记录当前连接的末地水晶实体引用、所属维度及坐标，用于区分水晶被毁与卸载/跨维度。
+     *
+     * @param crystal 当前连接的末地水晶；传入 `null` 表示断开连接。
+     */
+    public void setConnectedCrystal(EntityEnderCrystal crystal) {
+        if (crystal == null) {
+            setConnectedCrystalId(-1);
+            return;
+        }
+        this.connectedCrystalId = crystal.getEntityId();
+        this.connectedCrystalDimension = crystal.dimension;
+        this.connectedCrystalPos = crystal.getPosition();
+        this.connectedCrystalRef = new WeakReference<>(crystal);
+    }
+
+    public int getConnectedCrystalDimension() {
+        return connectedCrystalDimension;
+    }
+
+    public BlockPos getConnectedCrystalPos() {
+        return connectedCrystalPos;
+    }
+
+    public EntityEnderCrystal getConnectedCrystalRef() {
+        return connectedCrystalRef == null ? null : connectedCrystalRef.get();
+    }
+
+    public void addPendingRespawnReturn(ItemStack stack) {
+        if (stack != null && !stack.isEmpty()) {
+            pendingRespawnReturns.add(stack.copy());
+        }
+    }
+
+    public boolean hasPendingRespawnReturns() {
+        return !pendingRespawnReturns.isEmpty();
+    }
+
+    public List<ItemStack> drainPendingRespawnReturns() {
+        if (pendingRespawnReturns.isEmpty()) {
+            return java.util.Collections.emptyList();
+        }
+        List<ItemStack> result = new ArrayList<>(pendingRespawnReturns);
+        pendingRespawnReturns.clear();
+        return result;
     }
 
     /**
@@ -625,7 +697,7 @@ public class ChestCavityData implements IChestCavity {
      */
     @Override
     public void enqueueProjectileAbility(String abilityId) {
-        if (abilityId != null) {
+        if (abilityId != null && projectileQueue.size() < MAX_PROJECTILE_QUEUE_SIZE) {
             projectileQueue.add(abilityId);
         }
     }
@@ -646,6 +718,44 @@ public class ChestCavityData implements IChestCavity {
     @Override
     public void clearProjectileQueue() {
         projectileQueue.clear();
+    }
+
+    @Override
+    public int getAbilityCooldown(String abilityId) {
+        if (abilityId == null || abilityCooldowns.isEmpty()) {
+            return 0;
+        }
+        Integer remaining = abilityCooldowns.get(abilityId);
+        return remaining == null || remaining <= 0 ? 0 : remaining;
+    }
+
+    @Override
+    public void setAbilityCooldown(String abilityId, int ticks) {
+        if (abilityId == null || abilityId.isEmpty()) {
+            return;
+        }
+        if (ticks <= 0) {
+            abilityCooldowns.remove(abilityId);
+        } else {
+            abilityCooldowns.put(abilityId, ticks);
+        }
+    }
+
+    @Override
+    public void tickAbilityCooldowns() {
+        if (abilityCooldowns.isEmpty()) {
+            return;
+        }
+        java.util.Iterator<Map.Entry<String, Integer>> it = abilityCooldowns.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<String, Integer> entry = it.next();
+            int next = entry.getValue() - 1;
+            if (next <= 0) {
+                it.remove();
+            } else {
+                entry.setValue(next);
+            }
+        }
     }
 
     /**
@@ -683,6 +793,15 @@ public class ChestCavityData implements IChestCavity {
         }
         tag.setTag("Inventory", writeInventory());
         tag.setTag("OrganScores", writeScores(organScores));
+        if (!abilityCooldowns.isEmpty()) {
+            NBTTagCompound cooldownsTag = new NBTTagCompound();
+            for (Map.Entry<String, Integer> entry : abilityCooldowns.entrySet()) {
+                if (entry.getKey() != null && entry.getValue() != null && entry.getValue() > 0) {
+                    cooldownsTag.setInteger(entry.getKey(), entry.getValue());
+                }
+            }
+            tag.setTag("AbilityCooldowns", cooldownsTag);
+        }
         return tag;
     }
 
@@ -769,6 +888,16 @@ public class ChestCavityData implements IChestCavity {
         organScores.clear();
         if (tag.hasKey("OrganScores", Constants.NBT.TAG_LIST)) {
             readScores(tag.getTagList("OrganScores", Constants.NBT.TAG_COMPOUND), organScores);
+        }
+        abilityCooldowns.clear();
+        if (tag.hasKey("AbilityCooldowns", Constants.NBT.TAG_COMPOUND)) {
+            NBTTagCompound cooldownsTag = tag.getCompoundTag("AbilityCooldowns");
+            for (String key : cooldownsTag.getKeySet()) {
+                int remaining = cooldownsTag.getInteger(key);
+                if (remaining > 0) {
+                    abilityCooldowns.put(key, remaining);
+                }
+            }
         }
         copyCurrentScoresToOld();
         if (markDirtyForRecalculation) {
@@ -969,7 +1098,12 @@ public class ChestCavityData implements IChestCavity {
             if (ChestCavityHelper.isSlotForbidden(ChestCavityData.this, slot) && stack != null && !stack.isEmpty()) {
                 return;
             }
-            ChestCavityHelper.setOrganAndRecalculate(ChestCavityData.this, slot, stack);
+            ChestCavityUiBridge.beginSlotCallback();
+            try {
+                ChestCavityHelper.setOrganAndRecalculate(ChestCavityData.this, slot, stack);
+            } finally {
+                ChestCavityUiBridge.endSlotCallback();
+            }
         }
 
         /**
@@ -1034,7 +1168,12 @@ public class ChestCavityData implements IChestCavity {
             if (!simulate) {
                 ItemStack result = existing.isEmpty() ? stack.copy() : existing.copy();
                 result.setCount(existing.isEmpty() ? inserted : existing.getCount() + inserted);
-                ChestCavityHelper.setOrganAndRecalculate(ChestCavityData.this, slot, result);
+                ChestCavityUiBridge.beginSlotCallback();
+                try {
+                    ChestCavityHelper.setOrganAndRecalculate(ChestCavityData.this, slot, result);
+                } finally {
+                    ChestCavityUiBridge.endSlotCallback();
+                }
             }
 
             if (inserted >= stack.getCount()) {
@@ -1075,7 +1214,12 @@ public class ChestCavityData implements IChestCavity {
             if (!simulate) {
                 ItemStack remaining = existing.copy();
                 remaining.shrink(extracted);
-                ChestCavityHelper.setOrganAndRecalculate(ChestCavityData.this, slot, remaining.isEmpty() ? ItemStack.EMPTY : remaining);
+                ChestCavityUiBridge.beginSlotCallback();
+                try {
+                    ChestCavityHelper.setOrganAndRecalculate(ChestCavityData.this, slot, remaining.isEmpty() ? ItemStack.EMPTY : remaining);
+                } finally {
+                    ChestCavityUiBridge.endSlotCallback();
+                }
             }
 
             return result;

@@ -45,11 +45,18 @@ final class QueuedProjectileAbilities {
      * @return `true` 表示投射物成功生成。
      */
     static boolean fire(EntityLivingBase entity, String abilityId) {
-        if (!(entity instanceof EntityPlayerMP)) {
+        if (!(entity instanceof EntityPlayerMP) || abilityId == null || !entity.isEntityAlive()) {
             return false;
         }
 
         EntityPlayerMP player = (EntityPlayerMP) entity;
+        if (player.isSpectator()) {
+            return false;
+        }
+        IChestCavity chestCavity = ChestCavityHelper.getOrNull(player);
+        if (chestCavity == null || chestCavity.getOrganScore(abilityId) <= 0.0F) {
+            return false;
+        }
         if (CCOrganScores.PYROMANCY.equals(abilityId)) {
             return spawnPyromancyFireball(player);
         }

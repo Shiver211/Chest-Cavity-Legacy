@@ -9,9 +9,13 @@ import net.minecraft.block.Block;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Blocks;
+import net.minecraft.item.ItemStack;
 import net.minecraft.potion.PotionEffect;
+import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.world.BlockEvent;
 
 /**
  * 啃食脚下草地并转化为反刍持续时间的主动能力。
@@ -44,9 +48,17 @@ final class GrazingAbility implements ActiveOrganAbility {
         if (block != Blocks.GRASS && block != Blocks.MYCELIUM) {
             return false;
         }
+        if (!player.capabilities.allowEdit
+                || !world.isBlockModifiable(player, blockPos)
+                || !player.canPlayerEdit(blockPos, EnumFacing.UP, ItemStack.EMPTY)) {
+            return false;
+        }
+        if (MinecraftForge.EVENT_BUS.post(new BlockEvent.BreakEvent(world, blockPos, state, player))) {
+            return false;
+        }
 
         world.playEvent(2001, blockPos, Block.getStateId(state));
-        world.setBlockState(blockPos, Blocks.DIRT.getDefaultState(), 2);
+        world.setBlockState(blockPos, Blocks.DIRT.getDefaultState(), 3);
 
         PotionEffect current = player.getActivePotionEffect(CCPotions.RUMINATING);
         int grassDuration = Math.max(1, CCConfig.RUMINATION_TIME * CCConfig.RUMINATION_GRASS_PER_SQUARE);

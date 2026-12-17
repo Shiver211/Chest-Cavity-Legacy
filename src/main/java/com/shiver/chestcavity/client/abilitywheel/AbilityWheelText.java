@@ -61,10 +61,9 @@ final class AbilityWheelText {
      */
     static boolean isNegativeScore(String id) {
         return id != null
-                && (id.equals("metabolism")
-                || id.equals("incompatibility")
+                && (id.equals("incompatibility")
                 || id.equals("hydroallergenic")
                 || id.equals("hydrophobia")
-                || id.equals("withered"));
+                || id.equals("buff_purging"));
     }
 }

@@ -56,7 +56,8 @@ public final class CCKeyBindings {
      */
     @SubscribeEvent
     public void onKeyInput(InputEvent.KeyInputEvent event) {
-        if (Minecraft.getMinecraft().player == null) {
+        Minecraft minecraft = Minecraft.getMinecraft();
+        if (minecraft.player == null || minecraft.currentScreen != null) {
             return;
         }
 

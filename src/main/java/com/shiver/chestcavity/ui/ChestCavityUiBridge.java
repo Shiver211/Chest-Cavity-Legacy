@@ -8,6 +8,11 @@ import com.shiver.chestcavity.network.ChestCavityNetwork;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.inventory.EntityEquipmentSlot;
+
+import java.lang.ref.WeakReference;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * 连接游戏逻辑与胸腔界面工厂的桥接层。
@@ -23,11 +28,45 @@ public final class ChestCavityUiBridge {
     public static final int SLOTS_PER_ROW = DEFAULT_SLOTS_PER_ROW;
     public static final double MAX_INTERACT_DISTANCE_SQ = 64.0D;
 
+    private static final ThreadLocal<Integer> SLOT_CALLBACK_DEPTH = ThreadLocal.withInitial(() -> 0);
+    private static final List<WeakReference<EntityLivingBase>> PENDING_CLOSE_TARGETS = new ArrayList<>();
+
     private ChestCavityUiBridge() {
+    }
+
+    public static void beginSlotCallback() {
+        SLOT_CALLBACK_DEPTH.set(SLOT_CALLBACK_DEPTH.get() + 1);
+    }
+
+    public static void endSlotCallback() {
+        int next = SLOT_CALLBACK_DEPTH.get() - 1;
+        if (next <= 0) {
+            SLOT_CALLBACK_DEPTH.remove();
+        } else {
+            SLOT_CALLBACK_DEPTH.set(next);
+        }
+    }
+
+    /**
+     * 在服务端 tick 末尾刷新延迟关闭队列（避免在槽位点击回调内同步关窗触发容器重入）。
+     */
+    public static void flushPendingCloses() {
+        if (PENDING_CLOSE_TARGETS.isEmpty()) {
+            return;
+        }
+        List<WeakReference<EntityLivingBase>> snapshot = new ArrayList<>(PENDING_CLOSE_TARGETS);
+        PENDING_CLOSE_TARGETS.clear();
+        for (WeakReference<EntityLivingBase> ref : snapshot) {
+            EntityLivingBase target = ref.get();
+            if (target != null) {
+                closeViewersImmediately(target);
+            }
+        }
     }
 
     /**
      * 在服务端关闭当前正在查看指定目标实体的胸腔界面。
+     * 若处于槽位回调重入期间，则安全延迟到本 tick 末尾关闭。
      *
      * @param target 目标实体。
      */
@@ -35,8 +74,19 @@ public final class ChestCavityUiBridge {
         if (target == null || target.world == null || target.world.isRemote) {
             return;
         }
+        if (SLOT_CALLBACK_DEPTH.get() > 0) {
+            PENDING_CLOSE_TARGETS.add(new WeakReference<>(target));
+            return;
+        }
+        closeViewersImmediately(target);
+    }
+
+    private static void closeViewersImmediately(EntityLivingBase target) {
+        if (target == null || target.world == null || target.world.isRemote) {
+            return;
+        }
         // 当前容器就是会话状态，正常关窗或离线后不再匹配。
-        for (EntityPlayer player : target.world.playerEntities) {
+        for (EntityPlayer player : new ArrayList<>(target.world.playerEntities)) {
             if (!(player.openContainer instanceof ModularContainer)) {
                 continue;
             }
@@ -56,16 +106,27 @@ public final class ChestCavityUiBridge {
      * @return `true` 表示界面可以继续保持开启。
      */
     public static boolean canKeepOpen(EntityPlayer player, ChestCavityGuiData data) {
+        if (player == null || data == null || !player.isEntityAlive() || player.isSpectator()) {
+            return false;
+        }
         EntityLivingBase target = data.getTarget();
+        if (target == null || !target.isEntityAlive() || player.world != target.world) {
+            return false;
+        }
+        if (player.getDistanceSq(target) > MAX_INTERACT_DISTANCE_SQ) {
+            return false;
+        }
+        if (!target.getItemStackFromSlot(EntityEquipmentSlot.CHEST).isEmpty()) {
+            return false;
+        }
         IChestCavity chestCavity = ChestCavityHelper.getOrNull(target);
-        boolean dimensionsMatch = chestCavity == null
-                || (data.getColumns() == chestCavity.getColumns() && data.getRows() == chestCavity.getRows());
-        return player != null
-                && target != null
-                && target.isEntityAlive()
-                && player.getDistanceSq(target) <= MAX_INTERACT_DISTANCE_SQ
-                && dimensionsMatch
-                && (ChestCavityHelper.hasAssignedChestCavityType(chestCavity) || (chestCavity != null && chestCavity.hasCustomDimensions()));
+        if (chestCavity == null || !chestCavity.isOpened()) {
+            return false;
+        }
+        if (data.getColumns() != chestCavity.getColumns() || data.getRows() != chestCavity.getRows()) {
+            return false;
+        }
+        return ChestCavityHelper.hasAssignedChestCavityType(chestCavity) || chestCavity.hasCustomDimensions();
     }
 
     /**

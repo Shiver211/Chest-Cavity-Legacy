@@ -32,7 +32,32 @@ final class CrTUtil {
      * @return 转换后的资源标识；如果输入为空则返回 `null`。
      */
     static ResourceLocation id(String id) {
-        return id == null || id.isEmpty() ? null : new ResourceLocation(id);
+        if (id == null) {
+            return null;
+        }
+        String trimmed = id.trim();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        int colonIndex = trimmed.indexOf(':');
+        if (colonIndex != trimmed.lastIndexOf(':')) {
+            return null;
+        }
+        for (int i = 0; i < trimmed.length(); i++) {
+            char c = trimmed.charAt(i);
+            if (Character.isWhitespace(c)) {
+                return null;
+            }
+        }
+        try {
+            ResourceLocation rl = new ResourceLocation(trimmed);
+            if (rl.getNamespace().isEmpty() || rl.getPath().isEmpty()) {
+                return null;
+            }
+            return rl;
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     /**

@@ -24,6 +24,11 @@ public class FallbackChestCavityType extends GeneratedChestCavityType {
         setForbiddenSlots(allSlots(inventory.size()));
     }
 
+    @Override
+    protected void clearForbiddenSlotDefault(int slot) {
+        // 保底胸腔保留泥土占位物品，但禁止交互。
+    }
+
     /**
      * 生成包含全部槽位索引的列表。
      *

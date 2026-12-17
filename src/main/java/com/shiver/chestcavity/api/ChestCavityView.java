@@ -1,5 +1,6 @@
 package com.shiver.chestcavity.api;
 
+import com.shiver.chestcavity.capability.ChestCavityData;
 import com.shiver.chestcavity.capability.ChestCavityHelper;
 import com.shiver.chestcavity.capability.IChestCavity;
 import com.shiver.chestcavity.chest.types.ChestCavityType;
@@ -105,8 +106,9 @@ public final class ChestCavityView {
             resetSize();
             return;
         }
-        int cols = Math.min(slots, 9);
-        int r = (int) Math.ceil((double) slots / cols);
+        int clamped = Math.min(slots, ChestCavityData.MAX_SLOT_COUNT);
+        int cols = Math.min(clamped, 9);
+        int r = (int) Math.ceil((double) clamped / cols);
         setSize(cols, r);
     }
 
@@ -270,7 +272,14 @@ public final class ChestCavityView {
      * @param stack 要放入的器官物品。
      */
     public void setOrgan(int slot, ItemStack stack) {
-        ChestCavityHelper.setOrganAndRecalculate(chestCavity, slot, stack == null ? ItemStack.EMPTY : stack.copy());
+        if (slot < 0 || slot >= chestCavity.getSlotCount()) {
+            return;
+        }
+        ItemStack copy = stack == null || stack.isEmpty() ? ItemStack.EMPTY : stack.copy();
+        if (!copy.isEmpty() && ChestCavityHelper.isSlotForbidden(chestCavity, slot)) {
+            return;
+        }
+        ChestCavityHelper.setOrganAndRecalculate(chestCavity, slot, copy);
     }
 
     /**

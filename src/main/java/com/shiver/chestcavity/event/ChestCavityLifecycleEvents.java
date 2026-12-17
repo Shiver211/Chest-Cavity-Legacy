@@ -7,6 +7,7 @@ import com.shiver.chestcavity.capability.IChestCavity;
 import com.shiver.chestcavity.mixin.EntityCreeperAccessor;
 import com.shiver.chestcavity.potion.FurnacePower;
 import com.shiver.chestcavity.registry.CCOrganScores;
+import com.shiver.chestcavity.ui.ChestCavityUiBridge;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.monster.EntityCreeper;
@@ -16,6 +17,7 @@ import net.minecraftforge.event.entity.living.PotionEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
+import net.minecraftforge.fml.common.gameevent.TickEvent;
 
 /**
  * 负责处理胸腔能力附加、实体每 tick 更新、跳跃、药水结算与玩家克隆等生命周期事件。
@@ -84,6 +86,18 @@ public final class ChestCavityLifecycleEvents {
     @SubscribeEvent
     public static void playerClone(PlayerEvent.Clone event) {
         ChestCavityHelper.copy(event.getOriginal(), event.getEntityPlayer(), event.isWasDeath());
+    }
+
+    /**
+     * 在服务端每个 tick 末尾统一关闭因槽位回调期间变更尺寸而被标记的胸腔界面，防止容器重入。
+     *
+     * @param event 服务端 tick 事件。
+     */
+    @SubscribeEvent
+    public static void serverTick(TickEvent.ServerTickEvent event) {
+        if (event.phase == TickEvent.Phase.END) {
+            ChestCavityUiBridge.flushPendingCloses();
+        }
     }
 
     /**

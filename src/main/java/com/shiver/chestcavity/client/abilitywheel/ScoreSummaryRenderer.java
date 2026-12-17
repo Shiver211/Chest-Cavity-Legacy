@@ -2,6 +2,7 @@ package com.shiver.chestcavity.client.abilitywheel;
 
 import com.shiver.chestcavity.capability.ChestCavityHelper;
 import com.shiver.chestcavity.capability.IChestCavity;
+import com.shiver.chestcavity.chest.types.ChestCavityType;
 import com.shiver.chestcavity.registry.CCOrganScores;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
@@ -10,9 +11,11 @@ import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.resources.I18n;
 
+import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -51,8 +54,9 @@ final class ScoreSummaryRenderer {
         if (chestCavity == null) {
             return;
         }
+        ChestCavityType type = ChestCavityHelper.getChestCavityType(chestCavity);
 
-        List<Map.Entry<String, Float>> validScores = getValidScores(chestCavity);
+        List<Map.Entry<String, Float>> validScores = getValidScores(chestCavity, type);
         if (validScores.isEmpty()) {
             return;
         }
@@ -108,7 +112,7 @@ final class ScoreSummaryRenderer {
             String value = String.format("%.1f", entry.getValue());
 
             int colorName = 0xCCCCCC;
-            int colorValue = getScoreValueColor(entry.getKey(), entry.getValue());
+            int colorValue = getScoreValueColor(entry.getKey(), entry.getValue(), type);
 
             AbilityWheelRenderer.drawStringWithAlpha(fontRenderer, name, curX, curY, colorName, alphaScale);
             AbilityWheelRenderer.drawStringWithAlpha(fontRenderer, value,
@@ -127,35 +131,57 @@ final class ScoreSummaryRenderer {
     }
 
     /**
-     * 过滤出值大于零的有效分数项。
+     * 过滤出非零或与默认基准存在差异的有效分数项（保留负分及缺失的默认 vital 分数）。
      *
      * @param chestCavity 当前胸腔数据。
+     * @param type 当前胸腔类型。
      * @return 可展示的分数列表。
      */
-    private static List<Map.Entry<String, Float>> getValidScores(IChestCavity chestCavity) {
+    private static List<Map.Entry<String, Float>> getValidScores(IChestCavity chestCavity, ChestCavityType type) {
         Map<String, Float> rawScores = chestCavity.getOrganScores();
-        List<Map.Entry<String, Float>> validScores = new ArrayList<Map.Entry<String, Float>>();
+        Map<String, Float> merged = new LinkedHashMap<String, Float>();
         for (Map.Entry<String, Float> entry : rawScores.entrySet()) {
-            if (entry.getValue() > 0.0F) {
-                validScores.add(entry);
+            float value = entry.getValue() == null ? 0.0F : entry.getValue();
+            float baseline = type != null ? type.getDefaultOrganScore(entry.getKey()) : 0.0F;
+            if (Math.abs(value) > 1e-4F || Math.abs(value - baseline) > 1e-4F) {
+                merged.put(entry.getKey(), value);
             }
+        }
+        if (type != null) {
+            for (Map.Entry<String, Float> defaultEntry : type.getDefaultOrganScores().entrySet()) {
+                String id = defaultEntry.getKey();
+                if (!merged.containsKey(id)) {
+                    float current = chestCavity.getOrganScore(id);
+                    float baseline = defaultEntry.getValue() == null ? 0.0F : defaultEntry.getValue();
+                    if (Math.abs(current - baseline) > 1e-4F) {
+                        merged.put(id, current);
+                    }
+                }
+            }
+        }
+        List<Map.Entry<String, Float>> validScores = new ArrayList<Map.Entry<String, Float>>(merged.size());
+        for (Map.Entry<String, Float> entry : merged.entrySet()) {
+            validScores.add(new AbstractMap.SimpleImmutableEntry<String, Float>(entry.getKey(), entry.getValue()));
         }
         return validScores;
     }
 
     /**
-     * 根据分数类型和值决定显示颜色。
+     * 根据当前分值与胸腔类型默认基准分的差值决定显示颜色。
      *
      * @param scoreId 分数标识。
-     * @param value 分数值。
+     * @param value 当前分数值。
+     * @param type 当前胸腔类型。
      * @return RGB 颜色值。
      */
-    private static int getScoreValueColor(String scoreId, float value) {
+    private static int getScoreValueColor(String scoreId, float value, ChestCavityType type) {
         boolean isNegative = AbilityWheelText.isNegativeScore(scoreId);
-        if (value > 1.05F) {
+        float baseline = type != null ? type.getDefaultOrganScore(scoreId) : 0.0F;
+        float diff = value - baseline;
+        if (diff > 1e-4F) {
             return isNegative ? 0xFF5555 : 0x55FF55;
         }
-        if (value < 0.95F) {
+        if (diff < -1e-4F) {
             return isNegative ? 0x55FF55 : 0xFF5555;
         }
         return 0xFFFFFF;
@@ -198,7 +224,7 @@ final class ScoreSummaryRenderer {
             int panelHeight = padding * 2 + titleSpace + rowsInFirstCol * lineSpacing;
 
             int startX = scaledCenterX + scaledRadius + (int) (20 / scale);
-            int startY = scaledCenterY - panelHeight / 2;
+            int startY = Math.max(5, Math.min(scaledCenterY - panelHeight / 2, scaledScreenH - panelHeight - 5));
             if (startX + panelWidth <= scaledScreenW - 5) {
                 return layout.set(scale, panelWidth, panelHeight, startX, startY, maxRowsPerCol);
             }
