@@ -23,6 +23,7 @@ import net.minecraft.util.DamageSource;
 import net.minecraft.util.FoodStats;
 import net.minecraft.util.math.AxisAlignedBB;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.MathHelper;
 
 import java.util.List;
 
@@ -44,6 +45,9 @@ public final class OrganTickController {
      * @param chestCavity 实体胸腔数据。
      */
     public static void tick(EntityLivingBase entity, IChestCavity chestCavity) {
+        if (chestCavity instanceof ChestCavityData && canSkipCleanUnopenedTick(entity, (ChestCavityData) chestCavity)) {
+            return;
+        }
         ensureOrganScoresUpToDate(chestCavity);
         boolean scoreChanges = ChestCavityHelper.hasScoreChanges(chestCavity);
 
@@ -54,7 +58,7 @@ public final class OrganTickController {
             }
             ChestCavityType type = ChestCavityHelper.getChestCavityType(chestCavity);
             if (OrganAttributeController.shouldRefresh(entity, chestCavity, scoreChanges)) {
-                OrganAttributeController.apply(entity, chestCavity);
+                OrganAttributeController.apply(entity, chestCavity, type);
             }
             if (scoreChanges && chestCavity.getOldOrganScore(CCOrganScores.INCOMPATIBILITY) != chestCavity.getOrganScore(CCOrganScores.INCOMPATIBILITY)) {
                 entity.removePotionEffect(CCPotions.ORGAN_REJECTION);
@@ -76,6 +80,28 @@ public final class OrganTickController {
                 ChestCavityNetwork.sendChestCavitySync(entity);
             }
         }
+    }
+
+    /**
+     * 未开胸且无脏状态/无活跃队列/无冷却/无排异水敏效果的实体走零开销快路径。
+     */
+    private static boolean canSkipCleanUnopenedTick(EntityLivingBase entity, ChestCavityData data) {
+        if (data.isOpened()
+                || data.needsScoreRecalculation(DataLoaders.getDataVersion())
+                || data.hasScoreChanges()
+                || data.isAttributeModifiersDirty()
+                || data.hasProjectileQueue()
+                || data.hasAbilityCooldowns()
+                || data.hasPendingRespawnReturns()
+                || data.getConnectedCrystalId() >= 0) {
+            return false;
+        }
+        if (entity.world.isRemote) {
+            return true;
+        }
+        return data.getOrganScore(CCOrganScores.INCOMPATIBILITY) <= 0.0F
+                && !entity.isPotionActive(CCPotions.ORGAN_REJECTION)
+                && !entity.isPotionActive(CCPotions.WATER_VULNERABILITY);
     }
 
     /**
@@ -357,7 +383,13 @@ public final class OrganTickController {
             return;
         }
 
-        int light = entity.world.getLight(new BlockPos(entity));
+        int light;
+        BlockPos.PooledMutableBlockPos pos = BlockPos.PooledMutableBlockPos.retain(entity.posX, entity.posY, entity.posZ);
+        try {
+            light = entity.world.getLight(pos);
+        } finally {
+            pos.release();
+        }
         if (light <= 0) {
             return;
         }
@@ -408,10 +440,7 @@ public final class OrganTickController {
                     if (crystalsynthesis <= 0.0F || connectedCrystal.getDistanceSq(entity) > rangeSq) {
                         disconnectCrystal(chestCavity);
                     } else {
-                        BlockPos targetPos = new BlockPos(entity).down(2);
-                        if (!targetPos.equals(connectedCrystal.getBeamTarget())) {
-                            connectedCrystal.setBeamTarget(targetPos);
-                        }
+                        updateCrystalBeamTarget(connectedCrystal, entity);
                     }
                 } else {
                     boolean crystalDestroyed = wasConnectedCrystalDestroyed(entity, chestCavity, rangeSq);
@@ -442,10 +471,7 @@ public final class OrganTickController {
         } else {
             chestCavity.setConnectedCrystalId(connectedCrystal.getEntityId());
         }
-        BlockPos beamPos = new BlockPos(entity).down(2);
-        if (!beamPos.equals(connectedCrystal.getBeamTarget())) {
-            connectedCrystal.setBeamTarget(beamPos);
-        }
+        updateCrystalBeamTarget(connectedCrystal, entity);
 
         if (entity instanceof EntityPlayer) {
             EntityPlayer player = (EntityPlayer) entity;
@@ -466,6 +492,16 @@ public final class OrganTickController {
 
         if (entity.getHealth() < entity.getMaxHealth()) {
             entity.heal(crystalsynthesis / 5.0F);
+        }
+    }
+
+    private static void updateCrystalBeamTarget(EntityEnderCrystal crystal, EntityLivingBase entity) {
+        int bx = MathHelper.floor(entity.posX);
+        int by = MathHelper.floor(entity.posY) - 2;
+        int bz = MathHelper.floor(entity.posZ);
+        BlockPos current = crystal.getBeamTarget();
+        if (current == null || current.getX() != bx || current.getY() != by || current.getZ() != bz) {
+            crystal.setBeamTarget(new BlockPos(bx, by, bz));
         }
     }
 

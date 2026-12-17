@@ -58,7 +58,8 @@ public final class DataLoaders {
     private static final ChestCavityType FALLBACK_TYPE = new FallbackChestCavityType();
     private static final Map<String, ChestCavityType> CHEST_CAVITY_TYPES = new LinkedHashMap<>();
     private static final Map<ResourceLocation, String> ENTITY_ASSIGNMENTS = new LinkedHashMap<>();
-    private static final List<Runnable> RUNTIME_OVERRIDES = new ArrayList<>();
+    private static final Map<String, Runnable> RUNTIME_OVERRIDES = new LinkedHashMap<>();
+    private static long anonymousOverrideSequence;
     private static boolean replayingRuntimeOverrides;
     private static boolean baseLoaded;
     private static boolean loading;
@@ -132,18 +133,44 @@ public final class DataLoaders {
      * @param override 运行时覆盖逻辑。
      */
     public static void applyRuntimeOverride(Runnable override) {
+        applyRuntimeOverride(null, override);
+    }
+
+    /**
+     * 按去重键应用一条运行时覆盖逻辑，相同键仅保留最新一条并维持时间顺序，防止运行期闭包无限累积。
+     *
+     * @param dedupeKey 可选的去重键；为 `null` 时按匿名条目追加。
+     * @param override 运行时覆盖逻辑。
+     */
+    public static void applyRuntimeOverride(String dedupeKey, Runnable override) {
         if (override == null) {
             return;
         }
         if (!replayingRuntimeOverrides && !loading) {
             ensureLoaded();
-            RUNTIME_OVERRIDES.add(override);
+            String key = (dedupeKey == null || dedupeKey.isEmpty())
+                    ? ("anon:" + (++anonymousOverrideSequence))
+                    : dedupeKey;
+            RUNTIME_OVERRIDES.remove(key);
+            RUNTIME_OVERRIDES.put(key, override);
         }
         override.run();
         if (!replayingRuntimeOverrides) {
             invalidateAllTypeDerivedCaches();
             dataVersion++;
         }
+    }
+
+    /**
+     * 移除指定前缀对应的全部历史运行时覆盖条目（例如在整体清空或重新注册前清理失效旧条目）。
+     *
+     * @param keyPrefix 去重键前缀。
+     */
+    public static void removeRuntimeOverridesWithPrefix(String keyPrefix) {
+        if (keyPrefix == null || keyPrefix.isEmpty() || replayingRuntimeOverrides || loading) {
+            return;
+        }
+        RUNTIME_OVERRIDES.keySet().removeIf(k -> k.startsWith(keyPrefix));
     }
 
     /**
@@ -156,7 +183,7 @@ public final class DataLoaders {
 
         replayingRuntimeOverrides = true;
         try {
-            for (Runnable override : RUNTIME_OVERRIDES) {
+            for (Runnable override : RUNTIME_OVERRIDES.values()) {
                 override.run();
             }
         } finally {

@@ -25,7 +25,7 @@ public final class ChestCavityTypeApi {
      */
     public void register(String typeId) {
         final String targetTypeId = typeId;
-        DataLoaders.applyRuntimeOverride(() -> registerNow(targetTypeId));
+        DataLoaders.applyRuntimeOverride(typeKey(targetTypeId, "def"), () -> registerNow(targetTypeId));
     }
 
     /**
@@ -35,7 +35,8 @@ public final class ChestCavityTypeApi {
      */
     public void remove(String typeId) {
         final String targetTypeId = typeId;
-        DataLoaders.applyRuntimeOverride(() -> DataLoaders.unregisterType(targetTypeId));
+        DataLoaders.removeRuntimeOverridesWithPrefix(typePrefix(targetTypeId));
+        DataLoaders.applyRuntimeOverride(typeKey(targetTypeId, "def"), () -> DataLoaders.unregisterType(targetTypeId));
     }
 
     /**
@@ -49,7 +50,7 @@ public final class ChestCavityTypeApi {
         final String targetTypeId = typeId;
         final String targetScoreId = scoreId;
         final float targetValue = value;
-        DataLoaders.applyRuntimeOverride(() -> addBaseScoreNow(targetTypeId, targetScoreId, targetValue));
+        DataLoaders.applyRuntimeOverride(typeKey(targetTypeId, "base:" + targetScoreId), () -> addBaseScoreNow(targetTypeId, targetScoreId, targetValue));
     }
 
     /**
@@ -61,7 +62,7 @@ public final class ChestCavityTypeApi {
     public void removeBaseScore(String typeId, String scoreId) {
         final String targetTypeId = typeId;
         final String targetScoreId = scoreId;
-        DataLoaders.applyRuntimeOverride(() -> removeBaseScoreNow(targetTypeId, targetScoreId));
+        DataLoaders.applyRuntimeOverride(typeKey(targetTypeId, "base:" + targetScoreId), () -> removeBaseScoreNow(targetTypeId, targetScoreId));
     }
 
     /**
@@ -75,7 +76,7 @@ public final class ChestCavityTypeApi {
         final String targetTypeId = typeId;
         final int targetIndex = index;
         final ItemStack targetStack = stack == null ? ItemStack.EMPTY : stack.copy();
-        DataLoaders.applyRuntimeOverride(() -> setSlotNow(targetTypeId, targetIndex, targetStack));
+        DataLoaders.applyRuntimeOverride(typeKey(targetTypeId, "slot:" + targetIndex), () -> setSlotNow(targetTypeId, targetIndex, targetStack));
     }
 
     /**
@@ -85,7 +86,8 @@ public final class ChestCavityTypeApi {
      */
     public void clearSlots(String typeId) {
         final String targetTypeId = typeId;
-        DataLoaders.applyRuntimeOverride(() -> clearSlotsNow(targetTypeId));
+        DataLoaders.removeRuntimeOverridesWithPrefix(typePrefix(targetTypeId) + "slot:");
+        DataLoaders.applyRuntimeOverride(typeKey(targetTypeId, "clear_slots"), () -> clearSlotsNow(targetTypeId));
     }
 
     /**
@@ -99,7 +101,7 @@ public final class ChestCavityTypeApi {
         final String targetTypeId = typeId;
         final int targetColumns = columns;
         final int targetRows = rows;
-        DataLoaders.applyRuntimeOverride(() -> setSizeNow(targetTypeId, targetColumns, targetRows));
+        DataLoaders.applyRuntimeOverride(typeKey(targetTypeId, "size"), () -> setSizeNow(targetTypeId, targetColumns, targetRows));
     }
 
     /**
@@ -111,7 +113,7 @@ public final class ChestCavityTypeApi {
     public void setSize(String typeId, int slots) {
         final String targetTypeId = typeId;
         final int targetSlots = slots;
-        DataLoaders.applyRuntimeOverride(() -> setSizeNow(targetTypeId, targetSlots));
+        DataLoaders.applyRuntimeOverride(typeKey(targetTypeId, "size"), () -> setSizeNow(targetTypeId, targetSlots));
     }
 
     /**
@@ -153,7 +155,7 @@ public final class ChestCavityTypeApi {
     public void addForbiddenSlot(String typeId, int slot) {
         final String targetTypeId = typeId;
         final int targetSlot = slot;
-        DataLoaders.applyRuntimeOverride(() -> addForbiddenSlotNow(targetTypeId, targetSlot));
+        DataLoaders.applyRuntimeOverride(typeKey(targetTypeId, "forbidden:" + targetSlot), () -> addForbiddenSlotNow(targetTypeId, targetSlot));
     }
 
     /**
@@ -165,7 +167,7 @@ public final class ChestCavityTypeApi {
     public void removeForbiddenSlot(String typeId, int slot) {
         final String targetTypeId = typeId;
         final int targetSlot = slot;
-        DataLoaders.applyRuntimeOverride(() -> removeForbiddenSlotNow(targetTypeId, targetSlot));
+        DataLoaders.applyRuntimeOverride(typeKey(targetTypeId, "forbidden:" + targetSlot), () -> removeForbiddenSlotNow(targetTypeId, targetSlot));
     }
 
     /**
@@ -177,7 +179,7 @@ public final class ChestCavityTypeApi {
     public void setDropRateMultiplier(String typeId, float value) {
         final String targetTypeId = typeId;
         final float targetValue = value;
-        DataLoaders.applyRuntimeOverride(() -> setDropRateMultiplierNow(targetTypeId, targetValue));
+        DataLoaders.applyRuntimeOverride(typeKey(targetTypeId, "drop_rate"), () -> setDropRateMultiplierNow(targetTypeId, targetValue));
     }
 
     /**
@@ -189,7 +191,7 @@ public final class ChestCavityTypeApi {
     public void setBossChestCavity(String typeId, boolean value) {
         final String targetTypeId = typeId;
         final boolean targetValue = value;
-        DataLoaders.applyRuntimeOverride(() -> setBossChestCavityNow(targetTypeId, targetValue));
+        DataLoaders.applyRuntimeOverride(typeKey(targetTypeId, "boss"), () -> setBossChestCavityNow(targetTypeId, targetValue));
     }
 
     /**
@@ -201,7 +203,7 @@ public final class ChestCavityTypeApi {
     public void setPlayerChestCavity(String typeId, boolean value) {
         final String targetTypeId = typeId;
         final boolean targetValue = value;
-        DataLoaders.applyRuntimeOverride(() -> setPlayerChestCavityNow(targetTypeId, targetValue));
+        DataLoaders.applyRuntimeOverride(typeKey(targetTypeId, "player"), () -> setPlayerChestCavityNow(targetTypeId, targetValue));
     }
 
     /**
@@ -228,7 +230,10 @@ public final class ChestCavityTypeApi {
         final Item targetItem = item;
         final int targetMetadata = metadata;
         final Map<String, Float> targetScores = copyScores(scores);
-        DataLoaders.applyRuntimeOverride(() -> addExceptionalOrganNow(targetTypeId, targetItem, targetMetadata, targetScores));
+        String itemKey = targetItem == null || targetItem.getRegistryName() == null ? "null" : targetItem.getRegistryName().toString();
+        DataLoaders.applyRuntimeOverride(
+                typeKey(targetTypeId, "exceptional:item:" + itemKey + ":" + targetMetadata),
+                () -> addExceptionalOrganNow(targetTypeId, targetItem, targetMetadata, targetScores));
     }
 
     /**
@@ -256,7 +261,9 @@ public final class ChestCavityTypeApi {
         final String targetTypeId = typeId;
         final String targetOreName = oreName;
         final Map<String, Float> targetScores = copyScores(scores);
-        DataLoaders.applyRuntimeOverride(() -> addExceptionalOrganByOreNow(targetTypeId, targetOreName, targetScores));
+        DataLoaders.applyRuntimeOverride(
+                typeKey(targetTypeId, "exceptional:ore:" + targetOreName),
+                () -> addExceptionalOrganByOreNow(targetTypeId, targetOreName, targetScores));
     }
 
     /**
@@ -266,7 +273,16 @@ public final class ChestCavityTypeApi {
      */
     public void clearExceptionalOrgans(String typeId) {
         final String targetTypeId = typeId;
-        DataLoaders.applyRuntimeOverride(() -> clearExceptionalOrgansNow(targetTypeId));
+        DataLoaders.removeRuntimeOverridesWithPrefix(typePrefix(targetTypeId) + "exceptional:");
+        DataLoaders.applyRuntimeOverride(typeKey(targetTypeId, "clear_exceptional"), () -> clearExceptionalOrgansNow(targetTypeId));
+    }
+
+    private static String typePrefix(String typeId) {
+        return typeId == null ? null : "type:" + typeId + ":";
+    }
+
+    private static String typeKey(String typeId, String suffix) {
+        return typeId == null ? null : "type:" + typeId + ":" + suffix;
     }
 
     /**

@@ -57,16 +57,16 @@ public final class OrganLifecycleController {
             }
             for (int i = 0; i < chestCavity.getSlotCount() && i < type.getDefaultChestCavity().size(); i++) {
                 ItemStack stack = type.getDefaultChestCavity().getStack(i);
-                chestCavity.setOrgan(i, stack.isEmpty() ? ItemStack.EMPTY : stack.copy());
+                chestCavity.setOrganRaw(i, stack.isEmpty() ? ItemStack.EMPTY : stack.copy());
             }
             chestCavity.setOpened(true);
             chestCavity.clearProjectileQueue();
             OrganTickController.disconnectCrystal(chestCavity);
             setOrganCompatibility(chestCavity);
             ChestCavityHelper.recalculateOrganScores(chestCavity);
-            applyAndSyncScoreChanges(chestCavity);
+            boolean synced = applyAndSyncScoreChangesInternal(chestCavity);
             EntityLivingBase owner = chestCavity.getOwner();
-            if (owner != null && !owner.world.isRemote) {
+            if (!synced && owner != null && !owner.world.isRemote) {
                 ChestCavityNetwork.sendChestCavitySync(owner);
             }
         }
@@ -107,11 +107,12 @@ public final class OrganLifecycleController {
             ItemStack stack = chestCavity.getOrgan(slot);
             OrganData data = OrganDataResolver.resolve(type, stack);
             if (data != null && data.getOrganScores().containsKey(scoreId)) {
-                chestCavity.setOrgan(slot, ItemStack.EMPTY);
+                chestCavity.setOrganRaw(slot, ItemStack.EMPTY);
                 changed = true;
             }
         }
         if (changed) {
+            ChestCavityHelper.recalculateOrganScores(chestCavity);
             applyAndSyncScoreChanges(chestCavity);
         }
     }
@@ -148,9 +149,20 @@ public final class OrganLifecycleController {
      * @param chestCavity 要处理的胸腔数据。
      */
     public static void applyAndSyncScoreChanges(IChestCavity chestCavity) {
+        applyAndSyncScoreChangesInternal(chestCavity);
+    }
+
+    /**
+     * 应用属性修正并按需同步分数变更，返回本次是否已发送同步包（避免调用方重复发包）。
+     */
+    public static boolean applyAndSyncScoreChangesAndReport(IChestCavity chestCavity) {
+        return applyAndSyncScoreChangesInternal(chestCavity);
+    }
+
+    private static boolean applyAndSyncScoreChangesInternal(IChestCavity chestCavity) {
         EntityLivingBase owner = chestCavity.getOwner();
         if (owner == null) {
-            return;
+            return false;
         }
 
         if (!owner.world.isRemote) {
@@ -161,8 +173,10 @@ public final class OrganLifecycleController {
             chestCavity.copyCurrentScoresToOld();
             if (!owner.world.isRemote) {
                 ChestCavityNetwork.sendChestCavitySync(owner);
+                return true;
             }
         }
+        return false;
     }
 
     /**
@@ -244,12 +258,12 @@ public final class OrganLifecycleController {
                 ItemStack stack = slot < type.getDefaultChestCavity().size()
                         ? type.getDefaultChestCavity().getStack(slot)
                         : ItemStack.EMPTY;
-                newCavity.setOrgan(slot, stack.isEmpty() ? ItemStack.EMPTY : stack.copy());
+                newCavity.setOrganRaw(slot, stack.isEmpty() ? ItemStack.EMPTY : stack.copy());
             }
             setOrganCompatibility(newCavity);
             for (Map.Entry<Integer, ItemStack> entry : preserved.entrySet()) {
                 if (entry.getKey() >= 0 && entry.getKey() < newCavity.getSlotCount()) {
-                    newCavity.setOrgan(entry.getKey(), entry.getValue());
+                    newCavity.setOrganRaw(entry.getKey(), entry.getValue());
                 }
             }
         }

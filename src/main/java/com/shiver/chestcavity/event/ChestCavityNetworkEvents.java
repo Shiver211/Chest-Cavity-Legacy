@@ -108,7 +108,7 @@ public final class ChestCavityNetworkEvents {
     @SubscribeEvent
     public static void startTracking(PlayerEvent.StartTracking event) {
         if (event.getEntityPlayer() instanceof EntityPlayerMP && event.getTarget() instanceof EntityLivingBase) {
-            ChestCavityNetwork.sendChestCavitySyncTo((EntityLivingBase) event.getTarget(), (EntityPlayerMP) event.getEntityPlayer());
+            ChestCavityNetwork.sendChestCavitySummaryTo((EntityLivingBase) event.getTarget(), (EntityPlayerMP) event.getEntityPlayer());
         }
     }
 }

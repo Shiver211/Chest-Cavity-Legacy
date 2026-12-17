@@ -3,6 +3,7 @@ package com.shiver.chestcavity.client.abilitywheel;
 import com.shiver.chestcavity.capability.ChestCavityHelper;
 import com.shiver.chestcavity.capability.IChestCavity;
 import com.shiver.chestcavity.chest.types.ChestCavityType;
+import com.shiver.chestcavity.data.DataLoaders;
 import com.shiver.chestcavity.registry.CCOrganScores;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
@@ -11,32 +12,50 @@ import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.resources.I18n;
 
-import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 
 /**
  * 在能力轮盘旁渲染当前胸腔分数摘要面板。
  */
 final class ScoreSummaryRenderer {
 
-    private static final List<String> ACTIVE_ABILITIES = Arrays.asList(AbilityWheelConstants.ABILITIES);
-    private static final List<String> SCORE_ORDER = new ArrayList<String>();
+    private static final Set<String> ACTIVE_ABILITIES = new HashSet<String>(Arrays.asList(AbilityWheelConstants.ABILITIES));
+    private static final Map<String, Integer> SCORE_ORDER_INDEX = new HashMap<String, Integer>();
+    private static final Comparator<DisplayScoreEntry> DISPLAY_ENTRY_COMPARATOR = new DisplayScoreComparator();
 
     static {
+        int index = 0;
         for (java.lang.reflect.Field field : CCOrganScores.class.getDeclaredFields()) {
             if (field.getType() == String.class) {
                 try {
-                    SCORE_ORDER.add((String) field.get(null));
+                    String id = (String) field.get(null);
+                    if (id != null && !SCORE_ORDER_INDEX.containsKey(id)) {
+                        SCORE_ORDER_INDEX.put(id, index++);
+                    }
                 } catch (Exception ignored) {
                 }
             }
         }
     }
+
+    private final List<DisplayScoreEntry> cachedEntries = new ArrayList<DisplayScoreEntry>();
+    private final Map<String, Float> cachedScoresSnapshot = new HashMap<String, Float>();
+    private IChestCavity cachedCavity;
+    private ChestCavityType cachedType;
+    private int cachedDataVersion = -1;
+    private String cachedLanguage;
+    private String cachedTitle = "";
+    private int cachedColumnWidth;
+    private final PanelLayout reusableLayout = new PanelLayout();
 
     /**
      * 绘制当前玩家的分数摘要面板。
@@ -54,44 +73,22 @@ final class ScoreSummaryRenderer {
         if (chestCavity == null) {
             return;
         }
-        ChestCavityType type = ChestCavityHelper.getChestCavityType(chestCavity);
-
-        List<Map.Entry<String, Float>> validScores = getValidScores(chestCavity, type);
-        if (validScores.isEmpty()) {
-            return;
-        }
-        validScores.sort(new ScoreEntryComparator());
-
         int alpha = (int) (255 * alphaScale);
         if (alpha <= 4) {
             return;
         }
 
+        ChestCavityType type = ChestCavityHelper.getChestCavityType(chestCavity);
+        ensureDisplayCache(fontRenderer, minecraft, chestCavity, type);
+        if (cachedEntries.isEmpty()) {
+            return;
+        }
+
         int bgAlpha = (int) (140 * alphaScale);
-        String title = I18n.format("gui.chestcavity.score_summary");
         int padding = 10;
         int lineSpacing = 12;
 
-        int maxNameWidth = 0;
-        int maxValWidth = 0;
-        for (Map.Entry<String, Float> entry : validScores) {
-            int nameWidth = fontRenderer.getStringWidth(AbilityWheelText.getScoreName(entry.getKey()));
-            int valueWidth = fontRenderer.getStringWidth(String.format("%.1f", entry.getValue()));
-            if (nameWidth > maxNameWidth) {
-                maxNameWidth = nameWidth;
-            }
-            if (valueWidth > maxValWidth) {
-                maxValWidth = valueWidth;
-            }
-        }
-
-        int columnWidth = maxNameWidth + maxValWidth + 15;
-        int minColumnWidth = fontRenderer.getStringWidth(title) + 20;
-        if (columnWidth < minColumnWidth) {
-            columnWidth = minColumnWidth;
-        }
-
-        PanelLayout layout = fitPanel(resolution, centerX, centerY, validScores.size(), padding, lineSpacing, columnWidth);
+        PanelLayout layout = fitPanel(reusableLayout, resolution, centerX, centerY, cachedEntries.size(), padding, lineSpacing, cachedColumnWidth);
 
         GlStateManager.pushMatrix();
         GlStateManager.scale(layout.scale, layout.scale, 1.0F);
@@ -100,29 +97,24 @@ final class ScoreSummaryRenderer {
                 layout.startX + layout.panelWidth, layout.startY + layout.panelHeight,
                 (bgAlpha << 24) | 0x1A1A1E);
 
-        AbilityWheelRenderer.drawCenteredStringWithAlpha(fontRenderer, title,
+        AbilityWheelRenderer.drawCenteredStringWithAlpha(fontRenderer, cachedTitle,
                 layout.startX + layout.panelWidth / 2, layout.startY + padding, 0xFFD700, alphaScale);
 
         int curX = layout.startX + padding;
         int curY = layout.startY + padding + layout.titleSpace;
         int rowCount = 0;
 
-        for (Map.Entry<String, Float> entry : validScores) {
-            String name = AbilityWheelText.getScoreName(entry.getKey());
-            String value = String.format("%.1f", entry.getValue());
-
-            int colorName = 0xCCCCCC;
-            int colorValue = getScoreValueColor(entry.getKey(), entry.getValue(), type);
-
-            AbilityWheelRenderer.drawStringWithAlpha(fontRenderer, name, curX, curY, colorName, alphaScale);
-            AbilityWheelRenderer.drawStringWithAlpha(fontRenderer, value,
-                    curX + columnWidth - fontRenderer.getStringWidth(value) - 10, curY, colorValue, alphaScale);
+        for (int i = 0; i < cachedEntries.size(); i++) {
+            DisplayScoreEntry entry = cachedEntries.get(i);
+            AbilityWheelRenderer.drawStringWithAlpha(fontRenderer, entry.name, curX, curY, 0xCCCCCC, alphaScale);
+            AbilityWheelRenderer.drawStringWithAlpha(fontRenderer, entry.formattedValue,
+                    curX + cachedColumnWidth - entry.valueWidth - 10, curY, entry.colorValue, alphaScale);
 
             curY += lineSpacing;
             rowCount++;
             if (rowCount >= layout.maxRowsPerCol) {
                 rowCount = 0;
-                curX += columnWidth;
+                curX += cachedColumnWidth;
                 curY = layout.startY + padding + layout.titleSpace;
             }
         }
@@ -131,14 +123,30 @@ final class ScoreSummaryRenderer {
     }
 
     /**
-     * 过滤出非零或与默认基准存在差异的有效分数项（保留负分及缺失的默认 vital 分数）。
-     *
-     * @param chestCavity 当前胸腔数据。
-     * @param type 当前胸腔类型。
-     * @return 可展示的分数列表。
+     * 仅在胸腔分数、类型、数据版本或语言发生变化时重建展示列表与列宽缓存，避免每帧分配和格式化。
      */
-    private static List<Map.Entry<String, Float>> getValidScores(IChestCavity chestCavity, ChestCavityType type) {
+    private void ensureDisplayCache(FontRenderer fontRenderer, Minecraft minecraft,
+                                    IChestCavity chestCavity, ChestCavityType type) {
+        int dataVersion = DataLoaders.getDataVersion();
+        String language = minecraft.gameSettings != null ? minecraft.gameSettings.language : null;
         Map<String, Float> rawScores = chestCavity.getOrganScores();
+
+        if (cachedCavity == chestCavity
+                && cachedType == type
+                && cachedDataVersion == dataVersion
+                && Objects.equals(cachedLanguage, language)
+                && cachedScoresSnapshot.equals(rawScores)) {
+            return;
+        }
+
+        cachedCavity = chestCavity;
+        cachedType = type;
+        cachedDataVersion = dataVersion;
+        cachedLanguage = language;
+        cachedScoresSnapshot.clear();
+        cachedScoresSnapshot.putAll(rawScores);
+
+        cachedEntries.clear();
         Map<String, Float> merged = new LinkedHashMap<String, Float>();
         for (Map.Entry<String, Float> entry : rawScores.entrySet()) {
             float value = entry.getValue() == null ? 0.0F : entry.getValue();
@@ -159,11 +167,31 @@ final class ScoreSummaryRenderer {
                 }
             }
         }
-        List<Map.Entry<String, Float>> validScores = new ArrayList<Map.Entry<String, Float>>(merged.size());
+
+        cachedTitle = I18n.format("gui.chestcavity.score_summary");
+        int maxNameWidth = 0;
+        int maxValWidth = 0;
         for (Map.Entry<String, Float> entry : merged.entrySet()) {
-            validScores.add(new AbstractMap.SimpleImmutableEntry<String, Float>(entry.getKey(), entry.getValue()));
+            String id = entry.getKey();
+            float value = entry.getValue();
+            String name = AbilityWheelText.getScoreName(id);
+            String formattedValue = String.format("%.1f", value);
+            int nameWidth = fontRenderer.getStringWidth(name);
+            int valueWidth = fontRenderer.getStringWidth(formattedValue);
+            if (nameWidth > maxNameWidth) {
+                maxNameWidth = nameWidth;
+            }
+            if (valueWidth > maxValWidth) {
+                maxValWidth = valueWidth;
+            }
+            int colorValue = getScoreValueColor(id, value, type);
+            cachedEntries.add(new DisplayScoreEntry(id, name, formattedValue, valueWidth, colorValue));
         }
-        return validScores;
+
+        cachedEntries.sort(DISPLAY_ENTRY_COMPARATOR);
+        int columnWidth = maxNameWidth + maxValWidth + 15;
+        int minColumnWidth = fontRenderer.getStringWidth(cachedTitle) + 20;
+        cachedColumnWidth = Math.max(columnWidth, minColumnWidth);
     }
 
     /**
@@ -189,20 +217,10 @@ final class ScoreSummaryRenderer {
 
     /**
      * 根据屏幕大小寻找一个能容纳分数面板的位置与缩放。
-     *
-     * @param resolution 当前缩放分辨率。
-     * @param centerX 轮盘中心 X。
-     * @param centerY 轮盘中心 Y。
-     * @param scoreCount 分数条目数量。
-     * @param padding 面板内边距。
-     * @param lineSpacing 行间距。
-     * @param columnWidth 列宽。
-     * @return 计算好的面板布局。
      */
-    private static PanelLayout fitPanel(ScaledResolution resolution, int centerX, int centerY,
+    private static PanelLayout fitPanel(PanelLayout layout, ScaledResolution resolution, int centerX, int centerY,
                                         int scoreCount, int padding, int lineSpacing, int columnWidth) {
         int titleSpace = 20;
-        PanelLayout layout = new PanelLayout();
         layout.titleSpace = titleSpace;
 
         for (float scale = 1.0F; scale >= 0.5F; scale -= 0.1F) {
@@ -246,38 +264,43 @@ final class ScoreSummaryRenderer {
         return layout;
     }
 
+    private static final class DisplayScoreEntry {
+        private final String id;
+        private final String name;
+        private final String formattedValue;
+        private final int valueWidth;
+        private final int colorValue;
+
+        private DisplayScoreEntry(String id, String name, String formattedValue, int valueWidth, int colorValue) {
+            this.id = id;
+            this.name = name;
+            this.formattedValue = formattedValue;
+            this.valueWidth = valueWidth;
+            this.colorValue = colorValue;
+        }
+    }
+
     /**
      * 负责决定分数摘要中各条目的排序顺序。
      */
-    private static final class ScoreEntryComparator implements Comparator<Map.Entry<String, Float>> {
-        /**
-         * 比较两个分数项的显示顺序。
-         *
-         * @param a 分数项 A。
-         * @param b 分数项 B。
-         * @return 排序结果。
-         */
+    private static final class DisplayScoreComparator implements Comparator<DisplayScoreEntry> {
         @Override
-        public int compare(Map.Entry<String, Float> a, Map.Entry<String, Float> b) {
-            boolean activeA = ACTIVE_ABILITIES.contains(a.getKey());
-            boolean activeB = ACTIVE_ABILITIES.contains(b.getKey());
+        public int compare(DisplayScoreEntry a, DisplayScoreEntry b) {
+            boolean activeA = ACTIVE_ABILITIES.contains(a.id);
+            boolean activeB = ACTIVE_ABILITIES.contains(b.id);
             if (activeA != activeB) {
                 return activeA ? 1 : -1;
             }
 
-            int indexA = SCORE_ORDER.indexOf(a.getKey());
-            int indexB = SCORE_ORDER.indexOf(b.getKey());
-            if (indexA == -1) {
-                indexA = 999;
-            }
-            if (indexB == -1) {
-                indexB = 999;
-            }
-            if (indexA != indexB) {
-                return Integer.compare(indexA, indexB);
+            Integer indexA = SCORE_ORDER_INDEX.get(a.id);
+            Integer indexB = SCORE_ORDER_INDEX.get(b.id);
+            int ordA = indexA == null ? 999 : indexA;
+            int ordB = indexB == null ? 999 : indexB;
+            if (ordA != ordB) {
+                return Integer.compare(ordA, ordB);
             }
 
-            return AbilityWheelText.getScoreName(a.getKey()).compareTo(AbilityWheelText.getScoreName(b.getKey()));
+            return a.name.compareTo(b.name);
         }
     }
 
@@ -293,17 +316,6 @@ final class ScoreSummaryRenderer {
         private int titleSpace;
         private int maxRowsPerCol = 1;
 
-        /**
-         * 写入布局结果并返回当前对象，便于链式返回。
-         *
-         * @param scale 缩放比例。
-         * @param panelWidth 面板宽度。
-         * @param panelHeight 面板高度。
-         * @param startX 面板起始 X。
-         * @param startY 面板起始 Y。
-         * @param maxRowsPerCol 每列最大行数。
-         * @return 当前布局对象。
-         */
         private PanelLayout set(float scale, int panelWidth, int panelHeight, int startX, int startY, int maxRowsPerCol) {
             this.scale = scale;
             this.panelWidth = panelWidth;

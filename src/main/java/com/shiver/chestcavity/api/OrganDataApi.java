@@ -37,7 +37,9 @@ public final class OrganDataApi {
         final ResourceLocation targetItemId = itemId;
         final int targetMeta = metadata;
         final Map<String, Float> targetScores = copyScores(scores);
-        DataLoaders.applyRuntimeOverride(() -> registerNow(targetItemId, targetMeta, targetScores, false));
+        String prefix = organPrefix(targetItemId, targetMeta);
+        DataLoaders.removeRuntimeOverridesWithPrefix(prefix);
+        DataLoaders.applyRuntimeOverride(prefix + "def", () -> registerNow(targetItemId, targetMeta, targetScores, false));
     }
 
     /**
@@ -61,7 +63,9 @@ public final class OrganDataApi {
         final ResourceLocation targetItemId = itemId;
         final int targetMeta = metadata;
         final Map<String, Float> targetScores = copyScores(scores);
-        DataLoaders.applyRuntimeOverride(() -> registerNow(targetItemId, targetMeta, targetScores, true));
+        String prefix = organPrefix(targetItemId, targetMeta);
+        DataLoaders.removeRuntimeOverridesWithPrefix(prefix);
+        DataLoaders.applyRuntimeOverride(prefix + "def", () -> registerNow(targetItemId, targetMeta, targetScores, true));
     }
 
     /**
@@ -88,7 +92,8 @@ public final class OrganDataApi {
         final int targetMeta = metadata;
         final String targetScoreId = scoreId;
         final float targetValue = value;
-        DataLoaders.applyRuntimeOverride(() -> addScoreNow(targetItemId, targetMeta, targetScoreId, targetValue));
+        String key = targetItemId == null || targetScoreId == null ? null : organPrefix(targetItemId, targetMeta) + "score:" + targetScoreId;
+        DataLoaders.applyRuntimeOverride(key, () -> addScoreNow(targetItemId, targetMeta, targetScoreId, targetValue));
     }
 
     /**
@@ -112,7 +117,8 @@ public final class OrganDataApi {
         final ResourceLocation targetItemId = itemId;
         final int targetMeta = metadata;
         final String targetScoreId = scoreId;
-        DataLoaders.applyRuntimeOverride(() -> removeScoreNow(targetItemId, targetMeta, targetScoreId));
+        String key = targetItemId == null || targetScoreId == null ? null : organPrefix(targetItemId, targetMeta) + "score:" + targetScoreId;
+        DataLoaders.applyRuntimeOverride(key, () -> removeScoreNow(targetItemId, targetMeta, targetScoreId));
     }
 
     /**
@@ -133,7 +139,9 @@ public final class OrganDataApi {
     public void remove(ResourceLocation itemId, int metadata) {
         final ResourceLocation targetItemId = itemId;
         final int targetMeta = metadata;
-        DataLoaders.applyRuntimeOverride(() -> OrganData.unregister(targetItemId, targetMeta));
+        String prefix = organPrefix(targetItemId, targetMeta);
+        DataLoaders.removeRuntimeOverridesWithPrefix(prefix);
+        DataLoaders.applyRuntimeOverride(prefix + "def", () -> OrganData.unregister(targetItemId, targetMeta));
     }
 
     /**
@@ -157,7 +165,12 @@ public final class OrganDataApi {
         final ResourceLocation targetItemId = itemId;
         final int targetMeta = metadata;
         final boolean targetValue = value;
-        DataLoaders.applyRuntimeOverride(() -> setPseudoNow(targetItemId, targetMeta, targetValue));
+        String key = targetItemId == null ? null : organPrefix(targetItemId, targetMeta) + "pseudo";
+        DataLoaders.applyRuntimeOverride(key, () -> setPseudoNow(targetItemId, targetMeta, targetValue));
+    }
+
+    private static String organPrefix(ResourceLocation itemId, int metadata) {
+        return itemId == null ? null : "organ:" + itemId + ":" + metadata + ":";
     }
 
     /**

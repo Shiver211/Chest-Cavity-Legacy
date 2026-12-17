@@ -5,6 +5,7 @@ import com.shiver.chestcavity.capability.IChestCavity;
 import com.shiver.chestcavity.chest.organs.OrganData;
 import com.shiver.chestcavity.chest.types.ChestCavityType;
 import com.shiver.chestcavity.config.CCConfig;
+import com.shiver.chestcavity.mixin.ItemFoodAccessor;
 import com.shiver.chestcavity.mixin.PotionEffectAccessor;
 import com.shiver.chestcavity.registry.CCOrganScores;
 import com.shiver.chestcavity.registry.CCPotions;
@@ -25,9 +26,6 @@ import net.minecraft.potion.PotionUtils;
 import net.minecraft.util.DamageSource;
 import net.minecraft.util.math.BlockPos;
 
-import net.minecraftforge.fml.relauncher.ReflectionHelper;
-
-import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -35,28 +33,6 @@ import java.util.List;
  * 负责处理由器官分数衍生出的战斗相关逻辑。
  */
 public final class OrganCombatController {
-
-    private static final Field FOOD_POTION_EFFECT_FIELD = findFoodPotionEffectField();
-
-    private static Field findFoodPotionEffectField() {
-        try {
-            return ReflectionHelper.findField(ItemFood.class, "potionId", "field_77851_h");
-        } catch (Throwable ignored) {
-            try {
-                Field field = ItemFood.class.getDeclaredField("potionId");
-                field.setAccessible(true);
-                return field;
-            } catch (Throwable t) {
-                try {
-                    Field field = ItemFood.class.getDeclaredField("field_77851_h");
-                    field.setAccessible(true);
-                    return field;
-                } catch (Throwable ignored2) {
-                    return null;
-                }
-            }
-        }
-    }
 
     private static final float DEFENSE_HALF_DAMAGE_STEP = 4.0F;
     private static final int DESTRUCTIVE_COLLISION_MAX_BLOCKS = 16;
@@ -377,13 +353,7 @@ public final class OrganCombatController {
     }
 
     private static PotionEffect getFoodPotionEffect(ItemFood food) {
-        if (FOOD_POTION_EFFECT_FIELD != null) {
-            try {
-                return (PotionEffect) FOOD_POTION_EFFECT_FIELD.get(food);
-            } catch (IllegalAccessException ignored) {
-            }
-        }
-        return null;
+        return food instanceof ItemFoodAccessor ? ((ItemFoodAccessor) food).chestcavity$getPotionId() : null;
     }
 
     /**

@@ -20,7 +20,8 @@ public final class EntityAssignmentApi {
     public void register(ResourceLocation entityId, String typeId) {
         final ResourceLocation targetEntityId = entityId;
         final String targetTypeId = typeId;
-        DataLoaders.applyRuntimeOverride(() -> registerNow(targetEntityId, targetTypeId));
+        String key = targetEntityId == null ? null : "assign:" + targetEntityId;
+        DataLoaders.applyRuntimeOverride(key, () -> registerNow(targetEntityId, targetTypeId));
     }
 
     /**
@@ -30,7 +31,8 @@ public final class EntityAssignmentApi {
      */
     public void unregister(ResourceLocation entityId) {
         final ResourceLocation targetEntityId = entityId;
-        DataLoaders.applyRuntimeOverride(() -> DataLoaders.unregisterEntityAssignment(targetEntityId));
+        String key = targetEntityId == null ? null : "assign:" + targetEntityId;
+        DataLoaders.applyRuntimeOverride(key, () -> DataLoaders.unregisterEntityAssignment(targetEntityId));
     }
 
     /**

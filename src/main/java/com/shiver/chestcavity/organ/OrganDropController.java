@@ -24,6 +24,7 @@ import java.util.Random;
 public final class OrganDropController {
 
     private static final String BUTCHERING_TOOL_ORE = "chestcavity:butchering_tool";
+    private static int butcheringToolOreId = -1;
 
     private OrganDropController() {
     }
@@ -58,7 +59,7 @@ public final class OrganDropController {
             looting += 2 * EnchantmentHelper.getMaxEnchantmentLevel(CCEnchantments.SURGICAL, killer);
 
             ItemStack held = killer.getHeldItemMainhand();
-            butcher = hasOreName(held, BUTCHERING_TOOL_ORE);
+            butcher = isButcheringTool(held);
             if (butcher) {
                 looting *= 10;
             }
@@ -93,10 +94,13 @@ public final class OrganDropController {
             ItemStack stack = chestCavity.getOrgan(slot);
             if (!stack.isEmpty() && ChestCavityHelper.getCompatibilityLevel(chestCavity, stack) < 2) {
                 drops.add(stack.copy());
-                chestCavity.setOrgan(slot, ItemStack.EMPTY);
+                chestCavity.setOrganRaw(slot, ItemStack.EMPTY);
             }
         }
-        ChestCavityHelper.applyAndSyncScoreChanges(chestCavity);
+        if (!drops.isEmpty()) {
+            ChestCavityHelper.recalculateOrganScores(chestCavity);
+            ChestCavityHelper.applyAndSyncScoreChanges(chestCavity);
+        }
         return drops;
     }
 
@@ -140,18 +144,22 @@ public final class OrganDropController {
     }
 
     /**
-     * 判断物品是否拥有指定矿辞名称。
+     * 判断物品是否带有屠宰工具矿辞（使用预缓存整数矿辞 ID 比较，避免反复查表和字符串比较）。
      *
      * @param stack 要检查的物品。
-     * @param name 矿辞名称。
      * @return `true` 表示命中该矿辞。
      */
-    private static boolean hasOreName(ItemStack stack, String name) {
+    private static boolean isButcheringTool(ItemStack stack) {
         if (stack.isEmpty()) {
             return false;
         }
+        int targetId = butcheringToolOreId;
+        if (targetId < 0) {
+            targetId = OreDictionary.getOreID(BUTCHERING_TOOL_ORE);
+            butcheringToolOreId = targetId;
+        }
         for (int id : OreDictionary.getOreIDs(stack)) {
-            if (name.equals(OreDictionary.getOreName(id))) {
+            if (id == targetId) {
                 return true;
             }
         }

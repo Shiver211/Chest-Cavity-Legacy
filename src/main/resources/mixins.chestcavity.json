@@ -12,7 +12,8 @@
 		"MixinEntityPlayer",
 		"PotionEffectAccessor",
 		"EntityCreeperAccessor",
-		"EntityAreaEffectCloudAccessor"
+		"EntityAreaEffectCloudAccessor",
+		"ItemFoodAccessor"
 	],
 	"server": [],
 	"client": [

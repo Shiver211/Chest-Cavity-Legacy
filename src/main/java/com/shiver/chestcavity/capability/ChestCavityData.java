@@ -3,6 +3,7 @@ package com.shiver.chestcavity.capability;
 import com.shiver.chestcavity.chest.types.ChestCavityType;
 import com.shiver.chestcavity.data.DataLoaders;
 import com.shiver.chestcavity.network.ChestCavityNetwork;
+import com.shiver.chestcavity.organ.OrganLifecycleController;
 import com.shiver.chestcavity.ui.ChestCavityUiBridge;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.item.EntityEnderCrystal;
@@ -232,7 +233,9 @@ public class ChestCavityData implements IChestCavity {
             markScoresDirty();
             if (owner != null && owner.world != null && !owner.world.isRemote) {
                 ChestCavityHelper.recalculateOrganScores(this);
-                ChestCavityNetwork.sendChestCavitySync(owner);
+                if (!OrganLifecycleController.applyAndSyncScoreChangesAndReport(this)) {
+                    ChestCavityNetwork.sendChestCavitySync(owner);
+                }
             }
         }
     }
@@ -256,7 +259,9 @@ public class ChestCavityData implements IChestCavity {
             markScoresDirty();
             if (owner != null && owner.world != null && !owner.world.isRemote) {
                 ChestCavityHelper.recalculateOrganScores(this);
-                ChestCavityNetwork.sendChestCavitySync(owner);
+                if (!OrganLifecycleController.applyAndSyncScoreChangesAndReport(this)) {
+                    ChestCavityNetwork.sendChestCavitySync(owner);
+                }
             }
         }
     }
@@ -321,6 +326,11 @@ public class ChestCavityData implements IChestCavity {
     @Override
     public void setOrgan(int slot, ItemStack stack) {
         setOrganInternal(slot, stack, true);
+    }
+
+    @Override
+    public void setOrganRaw(int slot, ItemStack stack) {
+        setOrganInternal(slot, stack, false);
     }
 
     /**
@@ -720,6 +730,18 @@ public class ChestCavityData implements IChestCavity {
         projectileQueue.clear();
     }
 
+    public boolean hasProjectileQueue() {
+        return !projectileQueue.isEmpty();
+    }
+
+    public boolean hasAbilityCooldowns() {
+        return !abilityCooldowns.isEmpty();
+    }
+
+    public boolean isAttributeModifiersDirty() {
+        return attributeModifiersDirty;
+    }
+
     @Override
     public int getAbilityCooldown(String abilityId) {
         if (abilityId == null || abilityCooldowns.isEmpty()) {
@@ -806,6 +828,25 @@ public class ChestCavityData implements IChestCavity {
     }
 
     /**
+     * 仅序列化追踪客户端所需的轻量摘要字段（省略完整 27~54 格物品栏），用于广播同步与开始追踪。
+     *
+     * @return 轻量同步 NBT。
+     */
+    public NBTTagCompound serializeSummaryForTracking() {
+        NBTTagCompound tag = new NBTTagCompound();
+        tag.setBoolean("SummaryOnly", true);
+        tag.setBoolean("Opened", opened);
+        tag.setUniqueId("CompatibilityId", getCompatibilityId());
+        tag.setInteger("SlotCount", getSlotCount());
+        if (hasCustomDimensions()) {
+            tag.setInteger("CustomColumns", customColumns);
+            tag.setInteger("CustomRows", customRows);
+        }
+        tag.setTag("OrganScores", writeScores(organScores));
+        return tag;
+    }
+
+    /**
      * 从 NBT 中恢复当前胸腔数据。
      *
      * @param tag 序列化后的 NBT 数据。
@@ -876,13 +917,16 @@ public class ChestCavityData implements IChestCavity {
         if (targetSlots <= 0) {
             targetSlots = DEFAULT_SLOT_COUNT;
         }
-        alignSlotCountSilently(targetSlots, false);
+        boolean summaryOnly = tag.getBoolean("SummaryOnly");
+        alignSlotCountSilently(targetSlots, summaryOnly);
 
-        // 按当前容量恢复，超出容量的存档器官直接丢弃。
-        if (tag.hasKey("Inventory", Constants.NBT.TAG_LIST)) {
-            readInventory(tag.getTagList("Inventory", Constants.NBT.TAG_COMPOUND));
-        } else {
-            organs.clear();
+        if (!summaryOnly) {
+            // 按当前容量恢复，超出容量的存档器官直接丢弃。
+            if (tag.hasKey("Inventory", Constants.NBT.TAG_LIST)) {
+                readInventory(tag.getTagList("Inventory", Constants.NBT.TAG_COMPOUND));
+            } else {
+                organs.clear();
+            }
         }
 
         organScores.clear();

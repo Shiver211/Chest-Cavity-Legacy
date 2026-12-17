@@ -156,6 +156,16 @@ public interface IChestCavity {
     void setOrgan(int slot, ItemStack stack);
 
     /**
+     * 仅写入指定槽位中的器官物品而不立即全量重算分数（用于批量更新场景，完成后需统一重算）。
+     *
+     * @param slot 槽位索引。
+     * @param stack 要放入槽位的器官物品。
+     */
+    default void setOrganRaw(int slot, ItemStack stack) {
+        setOrgan(slot, stack);
+    }
+
+    /**
      * 返回当前生效的全部器官分数的只读视图。
      * 如需修改分数，请使用 {@link #setOrganScore(String, float)} 或 {@link #replaceOrganScores(Map)}。
      *

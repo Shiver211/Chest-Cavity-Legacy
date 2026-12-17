@@ -93,7 +93,9 @@ public final class ChestCavityView {
      */
     public void setSize(int columns, int rows) {
         chestCavity.setDimensions(columns, rows);
-        ChestCavityHelper.applyAndSyncScoreChanges(chestCavity);
+        if (!(chestCavity instanceof ChestCavityData)) {
+            ChestCavityHelper.applyAndSyncScoreChanges(chestCavity);
+        }
     }
 
     /**
@@ -117,7 +119,9 @@ public final class ChestCavityView {
      */
     public void resetSize() {
         chestCavity.resetDimensions();
-        ChestCavityHelper.applyAndSyncScoreChanges(chestCavity);
+        if (!(chestCavity instanceof ChestCavityData)) {
+            ChestCavityHelper.applyAndSyncScoreChanges(chestCavity);
+        }
     }
 
     /**

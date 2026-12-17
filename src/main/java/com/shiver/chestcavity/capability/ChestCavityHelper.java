@@ -59,7 +59,9 @@ public final class ChestCavityHelper {
 
         IChestCavity chestCavity = entity.getCapability(ChestCavityCapability.CAPABILITY, null);
         if (chestCavity != null) {
-            chestCavity.setOwner((EntityLivingBase) entity);
+            if (chestCavity.getOwner() != entity) {
+                chestCavity.setOwner((EntityLivingBase) entity);
+            }
             return chestCavity;
         }
         return null;

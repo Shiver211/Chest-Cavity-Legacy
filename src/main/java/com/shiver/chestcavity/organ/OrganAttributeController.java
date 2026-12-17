@@ -57,7 +57,13 @@ final class OrganAttributeController {
      * @param chestCavity 实体胸腔数据。
      */
     static void apply(EntityLivingBase entity, IChestCavity chestCavity) {
-        ChestCavityType type = ChestCavityHelper.getChestCavityType(chestCavity);
+        apply(entity, chestCavity, ChestCavityHelper.getChestCavityType(chestCavity));
+    }
+
+    static void apply(EntityLivingBase entity, IChestCavity chestCavity, ChestCavityType type) {
+        if (type == null) {
+            type = ChestCavityHelper.getChestCavityType(chestCavity);
+        }
         IAttributeInstance maxHealthAttr = entity.getEntityAttribute(SharedMonsterAttributes.MAX_HEALTH);
         if (maxHealthAttr != null) {
             float healthModifier = (chestCavity.getOrganScore(CCOrganScores.HEALTH) - type.getDefaultOrganScore(CCOrganScores.HEALTH)) * CCConfig.HEART_HP;

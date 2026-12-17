@@ -14,16 +14,20 @@ import net.minecraft.item.ItemStack;
 import net.minecraftforge.oredict.OreDictionary;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 可通过数据文件动态组装的胸腔类型实现。
  */
 public class GeneratedChestCavityType implements ChestCavityType {
+
+    private static final Map<Integer, OrganData> DOOR_ORGAN_CACHE = new ConcurrentHashMap<>();
 
     private int columns = 9;
     private int rows = 3;
@@ -31,6 +35,7 @@ public class GeneratedChestCavityType implements ChestCavityType {
     private final Map<String, Float> baseOrganScores = new LinkedHashMap<>();
     private final List<ExceptionalOrgan> exceptionalOrgans = new ArrayList<>();
     private final List<Integer> forbiddenSlots = new ArrayList<>();
+    private final BitSet forbiddenSlotBits = new BitSet();
     private Map<String, Float> defaultOrganScores;
     private List<ItemStack> droppableOrgans;
     private float dropRateMultiplier = 1.0F;
@@ -88,6 +93,7 @@ public class GeneratedChestCavityType implements ChestCavityType {
         }
         this.defaultChestCavity = newInventory;
         this.forbiddenSlots.removeIf(slot -> slot == null || slot < 0 || slot >= newSize);
+        rebuildForbiddenSlotBits();
         clearDerivedCache();
     }
 
@@ -251,11 +257,13 @@ public class GeneratedChestCavityType implements ChestCavityType {
      */
     public void setForbiddenSlots(List<Integer> slots) {
         forbiddenSlots.clear();
+        forbiddenSlotBits.clear();
         int slotCount = getSlotCount();
         if (slots != null) {
             for (Integer slot : slots) {
-                if (slot != null && slot >= 0 && slot < slotCount && !forbiddenSlots.contains(slot)) {
+                if (slot != null && slot >= 0 && slot < slotCount && !forbiddenSlotBits.get(slot)) {
                     forbiddenSlots.add(slot);
+                    forbiddenSlotBits.set(slot);
                     clearForbiddenSlotDefault(slot);
                 }
             }
@@ -272,8 +280,9 @@ public class GeneratedChestCavityType implements ChestCavityType {
         if (slot < 0 || slot >= getSlotCount()) {
             return;
         }
-        if (!forbiddenSlots.contains(slot)) {
+        if (!forbiddenSlotBits.get(slot)) {
             forbiddenSlots.add(slot);
+            forbiddenSlotBits.set(slot);
             clearForbiddenSlotDefault(slot);
             clearDerivedCache();
         }
@@ -296,20 +305,31 @@ public class GeneratedChestCavityType implements ChestCavityType {
      * @param slot 槽位索引。
      */
     public void removeForbiddenSlot(int slot) {
-        if (forbiddenSlots.remove(Integer.valueOf(slot))) {
+        if (slot >= 0 && forbiddenSlotBits.get(slot)) {
+            forbiddenSlotBits.clear(slot);
+            forbiddenSlots.remove(Integer.valueOf(slot));
             clearDerivedCache();
         }
     }
 
     /**
-     * 判断指定槽位是否被禁用。
+     * 判断指定槽位是否被禁用（使用 BitSet 实现 O(1) 无装箱查询）。
      *
      * @param index 槽位索引。
      * @return `true` 表示该槽位不可用。
      */
     @Override
     public boolean isSlotForbidden(int index) {
-        return forbiddenSlots.contains(index);
+        return index >= 0 && forbiddenSlotBits.get(index);
+    }
+
+    private void rebuildForbiddenSlotBits() {
+        forbiddenSlotBits.clear();
+        for (Integer slot : forbiddenSlots) {
+            if (slot != null && slot >= 0) {
+                forbiddenSlotBits.set(slot);
+            }
+        }
     }
 
     /**
@@ -348,21 +368,22 @@ public class GeneratedChestCavityType implements ChestCavityType {
      */
     @Override
     public OrganData catchExceptionalOrgan(ItemStack stack) {
-        for (ExceptionalOrgan exceptionalOrgan : exceptionalOrgans) {
+        for (int i = 0; i < exceptionalOrgans.size(); i++) {
+            ExceptionalOrgan exceptionalOrgan = exceptionalOrgans.get(i);
             if (exceptionalOrgan.matches(stack)) {
-                OrganData data = new OrganData();
-                data.setPseudoOrgan(true);
-                data.setOrganScores(exceptionalOrgan.scores);
-                return data;
+                return exceptionalOrgan.cachedOrganData;
             }
         }
         if (isDoorOrTrapdoor(stack)) {
-            OrganData data = new OrganData();
-            Map<String, Float> scores = new LinkedHashMap<>();
-            scores.put(CCOrganScores.EASE_OF_ACCESS, (float) stack.getMaxStackSize());
-            data.setPseudoOrgan(true);
-            data.setOrganScores(scores);
-            return data;
+            int maxStack = Math.max(1, stack.getMaxStackSize());
+            return DOOR_ORGAN_CACHE.computeIfAbsent(maxStack, size -> {
+                OrganData data = new OrganData();
+                Map<String, Float> scores = new LinkedHashMap<>();
+                scores.put(CCOrganScores.EASE_OF_ACCESS, (float) size);
+                data.setPseudoOrgan(true);
+                data.setOrganScores(scores);
+                return data;
+            });
         }
         return null;
     }
@@ -463,6 +484,8 @@ public class GeneratedChestCavityType implements ChestCavityType {
      * @param scores 匹配成功后附加的器官分数。
      */
     public void addExceptionalOrgan(Item item, int metadata, String oreName, Map<String, Float> scores) {
+        exceptionalOrgans.removeIf(ex -> ex.item == item && ex.metadata == metadata
+                && java.util.Objects.equals(ex.oreName, oreName));
         exceptionalOrgans.add(new ExceptionalOrgan(item, metadata, oreName, scores));
         clearDerivedCache();
     }
@@ -524,6 +547,8 @@ public class GeneratedChestCavityType implements ChestCavityType {
         private final int metadata;
         private final String oreName;
         private final Map<String, Float> scores;
+        private final OrganData cachedOrganData;
+        private int cachedOreId = -1;
 
         /**
          * 创建一条特殊器官匹配规则。
@@ -552,6 +577,9 @@ public class GeneratedChestCavityType implements ChestCavityType {
             if (scores != null) {
                 this.scores.putAll(scores);
             }
+            this.cachedOrganData = new OrganData();
+            this.cachedOrganData.setPseudoOrgan(true);
+            this.cachedOrganData.setOrganScores(this.scores);
         }
 
         public Item getItem() {
@@ -571,7 +599,7 @@ public class GeneratedChestCavityType implements ChestCavityType {
         }
 
         /**
-         * 判断给定物品是否命中当前特殊器官规则。
+         * 判断给定物品是否命中当前特殊器官规则（矿辞使用预缓存整数 ID 匹配）。
          *
          * @param stack 要检查的物品堆。
          * @return `true` 表示匹配成功。
@@ -588,8 +616,13 @@ public class GeneratedChestCavityType implements ChestCavityType {
             if (oreName == null || oreName.isEmpty()) {
                 return false;
             }
-            for (ItemStack oreStack : OreDictionary.getOres(oreName, false)) {
-                if (OreDictionary.itemMatches(oreStack, stack, false)) {
+            int targetId = cachedOreId;
+            if (targetId < 0) {
+                targetId = OreDictionary.getOreID(oreName);
+                cachedOreId = targetId;
+            }
+            for (int id : OreDictionary.getOreIDs(stack)) {
+                if (id == targetId) {
                     return true;
                 }
             }

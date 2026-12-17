@@ -14,6 +14,8 @@ import net.minecraftforge.fml.relauncher.SideOnly;
  */
 public class CCPotion extends Potion {
 
+    private ResourceLocation iconTexture;
+
     /**
      * 创建一个基础胸腔药水效果。
      *
@@ -76,12 +78,17 @@ public class CCPotion extends Potion {
      */
     @SideOnly(Side.CLIENT)
     private void renderIcon(Minecraft mc, int x, int y, float alpha) {
-        ResourceLocation id = getRegistryName();
-        if (id == null) {
-            return;
+        ResourceLocation texture = iconTexture;
+        if (texture == null) {
+            ResourceLocation id = getRegistryName();
+            if (id == null) {
+                return;
+            }
+            texture = new ResourceLocation(id.getNamespace(), "textures/mob_effect/" + id.getPath() + ".png");
+            iconTexture = texture;
         }
 
-        mc.getTextureManager().bindTexture(new ResourceLocation(id.getNamespace(), "textures/mob_effect/" + id.getPath() + ".png"));
+        mc.getTextureManager().bindTexture(texture);
         GlStateManager.color(1.0F, 1.0F, 1.0F, alpha);
         Gui.drawModalRectWithCustomSizedTexture(x, y, 0.0F, 0.0F, 16, 16, 16.0F, 16.0F);
         GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);

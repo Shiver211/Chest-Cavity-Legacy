@@ -54,7 +54,7 @@ public final class ChestCavityNetwork {
     }
 
     /**
-     * 向正在追踪该实体的客户端同步胸腔数据。
+     * 向正在追踪该实体的客户端同步胸腔数据（旁观追踪者发送轻量摘要，拥有者本人发送完整数据）。
      *
      * @param entity 需要同步胸腔数据的实体。
      */
@@ -65,10 +65,29 @@ public final class ChestCavityNetwork {
             return;
         }
 
-        MessageChestCavitySync message = new MessageChestCavitySync(entity.getEntityId(), chestCavity.serializeNBT());
-        CHANNEL.sendToAllTracking(message, entity);
+        NBTTagCompound trackingTag = chestCavity instanceof ChestCavityData
+                ? ((ChestCavityData) chestCavity).serializeSummaryForTracking()
+                : chestCavity.serializeNBT();
+        CHANNEL.sendToAllTracking(new MessageChestCavitySync(entity.getEntityId(), trackingTag), entity);
         if (entity instanceof EntityPlayerMP) {
-            CHANNEL.sendTo(message, (EntityPlayerMP) entity);
+            CHANNEL.sendTo(new MessageChestCavitySync(entity.getEntityId(), chestCavity.serializeNBT()), (EntityPlayerMP) entity);
+        }
+    }
+
+    /**
+     * 仅向指定玩家发送某个实体的轻量胸腔摘要（用于 StartTracking 减少带宽消耗）。
+     *
+     * @param entity 需要同步胸腔数据的实体。
+     * @param player 接收同步数据的玩家。
+     */
+    public static void sendChestCavitySummaryTo(EntityLivingBase entity, EntityPlayerMP player) {
+        register();
+        IChestCavity chestCavity = ChestCavityHelper.getOrNull(entity);
+        if (chestCavity != null) {
+            NBTTagCompound tag = chestCavity instanceof ChestCavityData
+                    ? ((ChestCavityData) chestCavity).serializeSummaryForTracking()
+                    : chestCavity.serializeNBT();
+            CHANNEL.sendTo(new MessageChestCavitySync(entity.getEntityId(), tag), player);
         }
     }
 
