@@ -11,7 +11,8 @@
 		"MixinEntityLivingBase",
 		"MixinEntityPlayer",
 		"PotionEffectAccessor",
-		"EntityCreeperAccessor"
+		"EntityCreeperAccessor",
+		"EntityAreaEffectCloudAccessor"
 	],
 	"server": [],
 	"client": [

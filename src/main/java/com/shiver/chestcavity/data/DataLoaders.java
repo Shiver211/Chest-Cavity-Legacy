@@ -5,6 +5,8 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.shiver.chestcavity.ChestCavityLegacy;
 import com.shiver.chestcavity.Tags;
+import com.shiver.chestcavity.api.AbilityApi;
+import com.shiver.chestcavity.api.ChestCavityApis;
 import com.shiver.chestcavity.chest.ChestCavityInventory;
 import com.shiver.chestcavity.chest.organs.OrganData;
 import com.shiver.chestcavity.chest.organs.OrganManager;
@@ -15,7 +17,10 @@ import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
 import net.minecraft.util.ResourceLocation;
+import net.minecraftforge.common.util.Constants;
 import net.minecraftforge.fml.common.registry.ForgeRegistries;
 import net.minecraftforge.oredict.OreDictionary;
 
@@ -55,6 +60,9 @@ public final class DataLoaders {
     private static final Map<ResourceLocation, String> ENTITY_ASSIGNMENTS = new LinkedHashMap<>();
     private static final List<Runnable> RUNTIME_OVERRIDES = new ArrayList<>();
     private static boolean replayingRuntimeOverrides;
+    private static boolean baseLoaded;
+    private static boolean loading;
+    private static boolean syncedFromServer;
     private static final ResourceLocation PLAYER_ENTITY_ID = new ResourceLocation("minecraft", "player");
     private static int dataVersion;
 
@@ -62,24 +70,60 @@ public final class DataLoaders {
     }
 
     /**
+     * 确保内置基础数据至少加载过一次（避免 CraftTweaker 脚本在 init 早期查询到空表）。
+     */
+    public static void ensureLoaded() {
+        if (!baseLoaded && !loading) {
+            reload();
+        }
+    }
+
+    /**
      * Reloads builtin chest-cavity data from this mod's classpath.
      * Pack customization goes through CraftTweaker runtime overrides, not extra JSON.
      */
     public static void reload() {
-        CHEST_CAVITY_TYPES.clear();
-        ENTITY_ASSIGNMENTS.clear();
-        OrganManager.clear();
-        CHEST_CAVITY_TYPES.put(FALLBACK_ID, FALLBACK_TYPE);
+        loading = true;
+        syncedFromServer = false;
+        try {
+            CHEST_CAVITY_TYPES.clear();
+            ENTITY_ASSIGNMENTS.clear();
+            OrganManager.clear();
+            CHEST_CAVITY_TYPES.put(FALLBACK_ID, FALLBACK_TYPE);
 
-        loadClasspathAssets();
-        replayRuntimeOverrides();
-        dataVersion++;
+            loadClasspathAssets();
+            replayRuntimeOverrides();
+            invalidateAllTypeDerivedCaches();
+            baseLoaded = true;
+            dataVersion++;
+        } finally {
+            loading = false;
+        }
 
         ChestCavityLegacy.LOGGER.info(
                 "Loaded chest cavity data. organs={}, types={}, entityAssignments={}",
-                OrganData.getRegistry().size(),
+                OrganData.getTotalRegistrySize(),
                 Math.max(0, CHEST_CAVITY_TYPES.size() - 1),
                 ENTITY_ASSIGNMENTS.size());
+    }
+
+    /**
+     * 失效所有胸腔类型的派生缓存（默认器官分数与可掉落器官缓存）。
+     */
+    public static void invalidateAllTypeDerivedCaches() {
+        for (ChestCavityType type : CHEST_CAVITY_TYPES.values()) {
+            if (type instanceof GeneratedChestCavityType) {
+                ((GeneratedChestCavityType) type).clearDerivedCache();
+            }
+        }
+    }
+
+    /**
+     * 在器官数据发生变更或客户端接收同步数据后，失效全部派生缓存并递增数据版本号。
+     */
+    public static void notifyOrganDataChanged() {
+        invalidateAllTypeDerivedCaches();
+        dataVersion++;
     }
 
     /**
@@ -91,11 +135,13 @@ public final class DataLoaders {
         if (override == null) {
             return;
         }
-        if (!replayingRuntimeOverrides) {
+        if (!replayingRuntimeOverrides && !loading) {
+            ensureLoaded();
             RUNTIME_OVERRIDES.add(override);
         }
         override.run();
         if (!replayingRuntimeOverrides) {
+            invalidateAllTypeDerivedCaches();
             dataVersion++;
         }
     }
@@ -184,6 +230,7 @@ public final class DataLoaders {
      * @return 对应的胸腔类型。
      */
     public static ChestCavityType getType(String id) {
+        ensureLoaded();
         ChestCavityType type = CHEST_CAVITY_TYPES.get(id);
         return type == null ? FALLBACK_TYPE : type;
     }
@@ -204,6 +251,7 @@ public final class DataLoaders {
      * @return 胸腔类型标识。
      */
     public static String getAssignedTypeId(ResourceLocation entityId) {
+        ensureLoaded();
         return ENTITY_ASSIGNMENTS.get(entityId);
     }
 
@@ -213,6 +261,7 @@ public final class DataLoaders {
      * @return 胸腔类型映射。
      */
     public static Map<String, ChestCavityType> getTypes() {
+        ensureLoaded();
         return Collections.unmodifiableMap(CHEST_CAVITY_TYPES);
     }
 
@@ -222,7 +271,265 @@ public final class DataLoaders {
      * @return 实体分配映射。
      */
     public static Map<ResourceLocation, String> getEntityAssignments() {
+        ensureLoaded();
         return Collections.unmodifiableMap(ENTITY_ASSIGNMENTS);
+    }
+
+    /**
+     * 将服务端当前的胸腔类型、实体分配、分数显示名和能力轮盘配置序列化为可网络同步的 NBT。
+     *
+     * @return 序列化后的服务端数据 NBT。
+     */
+    public static NBTTagCompound writeServerSyncData() {
+        ensureLoaded();
+        NBTTagCompound root = new NBTTagCompound();
+
+        NBTTagList typesList = new NBTTagList();
+        for (Map.Entry<String, ChestCavityType> entry : CHEST_CAVITY_TYPES.entrySet()) {
+            String typeId = entry.getKey();
+            ChestCavityType rawType = entry.getValue();
+            if (FALLBACK_ID.equals(typeId) || !(rawType instanceof GeneratedChestCavityType) || rawType == FALLBACK_TYPE) {
+                continue;
+            }
+            GeneratedChestCavityType type = (GeneratedChestCavityType) rawType;
+            NBTTagCompound typeTag = new NBTTagCompound();
+            typeTag.setString("Id", typeId);
+            typeTag.setInteger("Columns", type.getColumns());
+            typeTag.setInteger("Rows", type.getRows());
+            typeTag.setBoolean("Boss", type.isBossChestCavity());
+            typeTag.setBoolean("Player", type.isPlayerChestCavity());
+            typeTag.setFloat("DropRate", type.getDropRateMultiplier());
+
+            List<Integer> forbidden = type.getForbiddenSlots();
+            int[] forbiddenArr = new int[forbidden.size()];
+            for (int i = 0; i < forbidden.size(); i++) {
+                forbiddenArr[i] = forbidden.get(i);
+            }
+            typeTag.setIntArray("ForbiddenSlots", forbiddenArr);
+
+            NBTTagCompound baseScoresTag = new NBTTagCompound();
+            for (Map.Entry<String, Float> scoreEntry : type.getBaseOrganScores().entrySet()) {
+                if (scoreEntry.getKey() != null && scoreEntry.getValue() != null) {
+                    baseScoresTag.setFloat(scoreEntry.getKey(), scoreEntry.getValue());
+                }
+            }
+            typeTag.setTag("BaseScores", baseScoresTag);
+
+            NBTTagList defaultInvList = new NBTTagList();
+            ChestCavityInventory defaultInv = type.getDefaultChestCavity();
+            for (int i = 0; i < defaultInv.size(); i++) {
+                ItemStack stack = defaultInv.getStack(i);
+                if (!stack.isEmpty()) {
+                    NBTTagCompound slotTag = new NBTTagCompound();
+                    slotTag.setInteger("Slot", i);
+                    stack.writeToNBT(slotTag);
+                    defaultInvList.appendTag(slotTag);
+                }
+            }
+            typeTag.setTag("DefaultInventory", defaultInvList);
+
+            NBTTagList exceptionalList = new NBTTagList();
+            for (GeneratedChestCavityType.ExceptionalOrgan ex : type.getExceptionalOrgans()) {
+                NBTTagCompound exTag = new NBTTagCompound();
+                if (ex.getItem() != null && ex.getItem().getRegistryName() != null) {
+                    exTag.setString("Item", ex.getItem().getRegistryName().toString());
+                    exTag.setInteger("Meta", ex.getMetadata());
+                }
+                if (ex.getOreName() != null && !ex.getOreName().isEmpty()) {
+                    exTag.setString("Ore", ex.getOreName());
+                }
+                NBTTagCompound exScoresTag = new NBTTagCompound();
+                for (Map.Entry<String, Float> scoreEntry : ex.getScores().entrySet()) {
+                    if (scoreEntry.getKey() != null && scoreEntry.getValue() != null) {
+                        exScoresTag.setFloat(scoreEntry.getKey(), scoreEntry.getValue());
+                    }
+                }
+                exTag.setTag("Scores", exScoresTag);
+                exceptionalList.appendTag(exTag);
+            }
+            typeTag.setTag("ExceptionalOrgans", exceptionalList);
+
+            typesList.appendTag(typeTag);
+        }
+        root.setTag("Types", typesList);
+
+        NBTTagList assignmentsList = new NBTTagList();
+        for (Map.Entry<ResourceLocation, String> entry : ENTITY_ASSIGNMENTS.entrySet()) {
+            if (entry.getKey() != null && entry.getValue() != null) {
+                NBTTagCompound assignTag = new NBTTagCompound();
+                assignTag.setString("Entity", entry.getKey().toString());
+                assignTag.setString("Type", entry.getValue());
+                assignmentsList.appendTag(assignTag);
+            }
+        }
+        root.setTag("Assignments", assignmentsList);
+
+        NBTTagCompound scoreNamesTag = new NBTTagCompound();
+        for (Map.Entry<String, String> entry : ChestCavityApis.SCORES.getDisplayNames().entrySet()) {
+            if (entry.getKey() != null && entry.getValue() != null) {
+                scoreNamesTag.setString(entry.getKey(), entry.getValue());
+            }
+        }
+        root.setTag("ScoreNames", scoreNamesTag);
+
+        NBTTagList abilityList = new NBTTagList();
+        for (AbilityApi.AbilityWheelEntry entry : ChestCavityApis.ABILITIES.getWheelEntries().values()) {
+            NBTTagCompound abilityTag = new NBTTagCompound();
+            abilityTag.setString("Id", entry.getScoreId());
+            abilityTag.setInteger("Cooldown", entry.getCooldownTicks());
+            abilityList.appendTag(abilityTag);
+        }
+        root.setTag("AbilityWheel", abilityList);
+
+        return root;
+    }
+
+    /**
+     * 在客户端应用服务端下发的胸腔类型、实体分配、分数显示名和能力轮盘配置。
+     *
+     * @param root 服务端同步的 NBT 数据。
+     */
+    public static void readServerSyncData(NBTTagCompound root) {
+        if (root == null) {
+            return;
+        }
+        loading = true;
+        try {
+            CHEST_CAVITY_TYPES.clear();
+            CHEST_CAVITY_TYPES.put(FALLBACK_ID, FALLBACK_TYPE);
+            ENTITY_ASSIGNMENTS.clear();
+
+            if (root.hasKey("Types", Constants.NBT.TAG_LIST)) {
+                NBTTagList typesList = root.getTagList("Types", Constants.NBT.TAG_COMPOUND);
+                for (int i = 0; i < typesList.tagCount(); i++) {
+                    NBTTagCompound typeTag = typesList.getCompoundTagAt(i);
+                    String typeId = typeTag.getString("Id");
+                    if (typeId == null || typeId.isEmpty() || FALLBACK_ID.equals(typeId)) {
+                        continue;
+                    }
+                    GeneratedChestCavityType type = new GeneratedChestCavityType();
+                    int cols = typeTag.getInteger("Columns");
+                    int rows = typeTag.getInteger("Rows");
+                    if (cols > 0 && rows > 0) {
+                        type.setDimensions(cols, rows);
+                    }
+                    type.setBossChestCavity(typeTag.getBoolean("Boss"));
+                    type.setPlayerChestCavity(typeTag.getBoolean("Player"));
+                    if (typeTag.hasKey("DropRate", Constants.NBT.TAG_FLOAT)) {
+                        type.setDropRateMultiplier(typeTag.getFloat("DropRate"));
+                    }
+                    int[] forbiddenArr = typeTag.getIntArray("ForbiddenSlots");
+                    List<Integer> forbidden = new ArrayList<Integer>(forbiddenArr.length);
+                    for (int slot : forbiddenArr) {
+                        forbidden.add(slot);
+                    }
+                    type.setForbiddenSlots(forbidden);
+
+                    if (typeTag.hasKey("BaseScores", Constants.NBT.TAG_COMPOUND)) {
+                        NBTTagCompound baseScoresTag = typeTag.getCompoundTag("BaseScores");
+                        Map<String, Float> baseScores = new LinkedHashMap<String, Float>();
+                        for (String key : baseScoresTag.getKeySet()) {
+                            baseScores.put(key, baseScoresTag.getFloat(key));
+                        }
+                        type.setBaseOrganScores(baseScores);
+                    }
+
+                    if (typeTag.hasKey("DefaultInventory", Constants.NBT.TAG_LIST)) {
+                        NBTTagList defaultInvList = typeTag.getTagList("DefaultInventory", Constants.NBT.TAG_COMPOUND);
+                        ChestCavityInventory inv = new ChestCavityInventory(type.getSlotCount());
+                        for (int j = 0; j < defaultInvList.tagCount(); j++) {
+                            NBTTagCompound slotTag = defaultInvList.getCompoundTagAt(j);
+                            int slot = slotTag.getInteger("Slot");
+                            if (slot >= 0 && slot < inv.size()) {
+                                inv.setStack(slot, new ItemStack(slotTag));
+                            }
+                        }
+                        type.setDefaultChestCavity(inv);
+                    }
+
+                    if (typeTag.hasKey("ExceptionalOrgans", Constants.NBT.TAG_LIST)) {
+                        NBTTagList exList = typeTag.getTagList("ExceptionalOrgans", Constants.NBT.TAG_COMPOUND);
+                        List<GeneratedChestCavityType.ExceptionalOrgan> exOrgans = new ArrayList<GeneratedChestCavityType.ExceptionalOrgan>();
+                        for (int j = 0; j < exList.tagCount(); j++) {
+                            NBTTagCompound exTag = exList.getCompoundTagAt(j);
+                            Item item = null;
+                            int meta = OreDictionary.WILDCARD_VALUE;
+                            if (exTag.hasKey("Item", Constants.NBT.TAG_STRING)) {
+                                item = ForgeRegistries.ITEMS.getValue(new ResourceLocation(exTag.getString("Item")));
+                                meta = exTag.hasKey("Meta", Constants.NBT.TAG_INT) ? exTag.getInteger("Meta") : OreDictionary.WILDCARD_VALUE;
+                            }
+                            String ore = exTag.hasKey("Ore", Constants.NBT.TAG_STRING) ? exTag.getString("Ore") : null;
+                            if (item == null && (ore == null || ore.isEmpty())) {
+                                continue;
+                            }
+                            Map<String, Float> exScores = new LinkedHashMap<String, Float>();
+                            if (exTag.hasKey("Scores", Constants.NBT.TAG_COMPOUND)) {
+                                NBTTagCompound exScoresTag = exTag.getCompoundTag("Scores");
+                                for (String key : exScoresTag.getKeySet()) {
+                                    exScores.put(key, exScoresTag.getFloat(key));
+                                }
+                            }
+                            exOrgans.add(new GeneratedChestCavityType.ExceptionalOrgan(item, meta, ore, exScores));
+                        }
+                        type.setExceptionalOrgans(exOrgans);
+                    }
+
+                    CHEST_CAVITY_TYPES.put(typeId, type);
+                }
+            }
+
+            if (root.hasKey("Assignments", Constants.NBT.TAG_LIST)) {
+                NBTTagList assignmentsList = root.getTagList("Assignments", Constants.NBT.TAG_COMPOUND);
+                for (int i = 0; i < assignmentsList.tagCount(); i++) {
+                    NBTTagCompound assignTag = assignmentsList.getCompoundTagAt(i);
+                    String entityStr = assignTag.getString("Entity");
+                    String typeId = assignTag.getString("Type");
+                    if (entityStr != null && !entityStr.isEmpty() && typeId != null && !typeId.isEmpty()) {
+                        ENTITY_ASSIGNMENTS.put(new ResourceLocation(entityStr), typeId);
+                    }
+                }
+            }
+
+            Map<String, String> syncedScoreNames = new LinkedHashMap<String, String>();
+            if (root.hasKey("ScoreNames", Constants.NBT.TAG_COMPOUND)) {
+                NBTTagCompound scoreNamesTag = root.getCompoundTag("ScoreNames");
+                for (String key : scoreNamesTag.getKeySet()) {
+                    syncedScoreNames.put(key, scoreNamesTag.getString(key));
+                }
+            }
+            ChestCavityApis.SCORES.applySyncedDisplayNames(syncedScoreNames);
+
+            Map<String, Integer> syncedAbilities = new LinkedHashMap<String, Integer>();
+            if (root.hasKey("AbilityWheel", Constants.NBT.TAG_LIST)) {
+                NBTTagList abilityList = root.getTagList("AbilityWheel", Constants.NBT.TAG_COMPOUND);
+                for (int i = 0; i < abilityList.tagCount(); i++) {
+                    NBTTagCompound abilityTag = abilityList.getCompoundTagAt(i);
+                    String abilityId = abilityTag.getString("Id");
+                    if (abilityId != null && !abilityId.isEmpty()) {
+                        syncedAbilities.put(abilityId, abilityTag.getInteger("Cooldown"));
+                    }
+                }
+            }
+            ChestCavityApis.ABILITIES.applySyncedWheelEntries(syncedAbilities);
+
+            baseLoaded = true;
+            syncedFromServer = true;
+            invalidateAllTypeDerivedCaches();
+            dataVersion++;
+        } finally {
+            loading = false;
+        }
+    }
+
+    /**
+     * 在客户端断开服务器时清理同步状态并还原本地数据。
+     */
+    public static void restoreLocalDataOnDisconnect() {
+        ChestCavityApis.SCORES.clearSyncedDisplayNames();
+        ChestCavityApis.ABILITIES.clearSyncedWheelEntries();
+        if (syncedFromServer) {
+            reload();
+        }
     }
 
     private static void loadClasspathAssets() {
@@ -274,6 +581,9 @@ public final class DataLoaders {
                 String relativePath = name.substring(rootEntryName.length() + 1);
                 try (Reader reader = new BufferedReader(new InputStreamReader(jarFile.getInputStream(entry), StandardCharsets.UTF_8))) {
                     loadJson(relativePath, reader);
+                } catch (Exception e) {
+                    ResourceLocation id = new ResourceLocation(Tags.MOD_ID, relativePath);
+                    ChestCavityLegacy.LOGGER.warn("Unable to load chest cavity data {}", id, e);
                 }
             }
         } catch (IOException e) {

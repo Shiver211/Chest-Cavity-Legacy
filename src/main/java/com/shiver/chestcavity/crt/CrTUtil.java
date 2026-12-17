@@ -12,6 +12,7 @@ import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.ResourceLocation;
+import net.minecraftforge.oredict.OreDictionary;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -130,10 +131,36 @@ final class CrTUtil {
     }
 
     /**
-     * 安全地把一个分数字典中的值统一转换为 `Float`。
+     * 从 CraftTweaker 物品堆中读取匹配用元数据。
+     * 对于无子类型且元数据为 0 的物品返回通配符，便于匹配内置 JSON 器官定义；
+     * 对于带子类型或显式指定非 0 元数据的物品返回精确元数据。
+     *
+     * @param item CraftTweaker 物品堆。
+     * @return 物品元数据或 `OreDictionary.WILDCARD_VALUE`。
+     */
+    static int itemMeta(IItemStack item) {
+        if (item == null || item.isEmpty()) {
+            return OreDictionary.WILDCARD_VALUE;
+        }
+        int meta = item.getMetadata();
+        if (meta == OreDictionary.WILDCARD_VALUE || meta < 0) {
+            return OreDictionary.WILDCARD_VALUE;
+        }
+        ItemStack internal = stack(item);
+        if (internal.isEmpty()) {
+            return OreDictionary.WILDCARD_VALUE;
+        }
+        if (!internal.getHasSubtypes() && meta == 0) {
+            return OreDictionary.WILDCARD_VALUE;
+        }
+        return meta;
+    }
+
+    /**
+     * 安全地把一个分数字典中的值统一转换为 `Float`，并过滤 `null` 键及 `NaN`/`Infinity`。
      *
      * @param scores 可能混入 `Double` 的分数字典。
-     * @return 值已转换为 `Float` 的新字典。
+     * @return 值已转换为合法 `Float` 的新字典。
      */
     static Map<String, Float> ensureFloatMap(Map<String, Float> scores) {
         if (scores == null || scores.isEmpty()) {
@@ -141,9 +168,13 @@ final class CrTUtil {
         }
         Map<String, Float> result = new LinkedHashMap<String, Float>();
         for (Map.Entry<String, ?> entry : ((Map<String, ?>) scores).entrySet()) {
+            String key = entry.getKey();
             Object val = entry.getValue();
-            if (val instanceof Number) {
-                result.put(entry.getKey(), ((Number) val).floatValue());
+            if (key != null && val instanceof Number) {
+                float f = ((Number) val).floatValue();
+                if (!Float.isNaN(f) && !Float.isInfinite(f)) {
+                    result.put(key, f);
+                }
             }
         }
         return result;

@@ -5,11 +5,12 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * 维护器官分数标识到显示名称的映射关系。
+ * 维护器官分数标识到显示名称的映射关系（支持服务端到客户端同步覆盖与断线还原）。
  */
 public final class ScoreApi {
 
-    private final Map<String, String> displayNames = new LinkedHashMap<String, String>();
+    private final Map<String, String> localDisplayNames = new LinkedHashMap<String, String>();
+    private Map<String, String> syncedDisplayNames;
 
     ScoreApi() {
     }
@@ -22,7 +23,7 @@ public final class ScoreApi {
      */
     public void addScore(String scoreId, String displayName) {
         if (scoreId != null && displayName != null) {
-            displayNames.put(scoreId, displayName);
+            localDisplayNames.put(scoreId, displayName);
         }
     }
 
@@ -33,7 +34,11 @@ public final class ScoreApi {
      * @return 显示名称；如果不存在则返回 `null`。
      */
     public String getDisplayName(String scoreId) {
-        return scoreId == null ? null : displayNames.get(scoreId);
+        if (scoreId == null) {
+            return null;
+        }
+        Map<String, String> active = syncedDisplayNames != null ? syncedDisplayNames : localDisplayNames;
+        return active.get(scoreId);
     }
 
     /**
@@ -42,6 +47,31 @@ public final class ScoreApi {
      * @return 分数显示名映射。
      */
     public Map<String, String> getDisplayNames() {
-        return Collections.unmodifiableMap(displayNames);
+        Map<String, String> active = syncedDisplayNames != null ? syncedDisplayNames : localDisplayNames;
+        return Collections.unmodifiableMap(active);
+    }
+
+    /**
+     * 在客户端应用服务端同步下发的分数显示名映射。
+     *
+     * @param names 服务端同步的显示名映射。
+     */
+    public void applySyncedDisplayNames(Map<String, String> names) {
+        Map<String, String> copy = new LinkedHashMap<String, String>();
+        if (names != null) {
+            for (Map.Entry<String, String> entry : names.entrySet()) {
+                if (entry.getKey() != null && entry.getValue() != null) {
+                    copy.put(entry.getKey(), entry.getValue());
+                }
+            }
+        }
+        this.syncedDisplayNames = copy;
+    }
+
+    /**
+     * 在客户端断开服务器时恢复本地显示名映射。
+     */
+    public void clearSyncedDisplayNames() {
+        this.syncedDisplayNames = null;
     }
 }

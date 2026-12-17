@@ -39,7 +39,7 @@ public class ChestCavityLegacy {
 
     @Mod.EventHandler
     public void init(FMLInitializationEvent event) {
-        DataLoaders.reload();
+        DataLoaders.ensureLoaded();
         PROXY.init(event);
         LOGGER.info("{} data loaded.", Tags.MOD_NAME);
     }

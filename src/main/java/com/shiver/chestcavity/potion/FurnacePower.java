@@ -6,7 +6,9 @@ import com.shiver.chestcavity.mixin.PotionEffectAccessor;
 import com.shiver.chestcavity.registry.CCPotions;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.network.play.server.SPacketEntityEffect;
 import net.minecraft.potion.PotionEffect;
 import net.minecraftforge.common.util.Constants;
 
@@ -220,9 +222,13 @@ public class FurnacePower extends CCPotion {
         }
 
         if (current != null) {
+            boolean durationChanged = current.getDuration() != duration || current.getAmplifier() != amplifier;
             if (current instanceof PotionEffectAccessor) {
                 ((PotionEffectAccessor) current).chestcavity$setDuration(duration);
                 ((PotionEffectAccessor) current).chestcavity$setAmplifier(amplifier);
+            }
+            if (durationChanged && player instanceof EntityPlayerMP && ((EntityPlayerMP) player).connection != null) {
+                ((EntityPlayerMP) player).connection.sendPacket(new SPacketEntityEffect(player.getEntityId(), current));
             }
         }
     }

@@ -139,7 +139,7 @@ public final class CrTChestCavity {
      */
     @ZenMethod
     public boolean hasOrgan(IItemStack item) {
-        return view.hasOrgan(CrTUtil.itemId(item));
+        return view.hasOrgan(CrTUtil.itemId(item), CrTUtil.itemMeta(item));
     }
 
     /**
@@ -150,7 +150,7 @@ public final class CrTChestCavity {
      */
     @ZenMethod
     public int getOrganCount(IItemStack item) {
-        return view.getOrganCount(CrTUtil.itemId(item));
+        return view.getOrganCount(CrTUtil.itemId(item), CrTUtil.itemMeta(item));
     }
 
     /**
@@ -161,7 +161,7 @@ public final class CrTChestCavity {
      */
     @ZenMethod
     public int[] getOrganSlots(IItemStack item) {
-        return view.getOrganSlots(CrTUtil.itemId(item));
+        return view.getOrganSlots(CrTUtil.itemId(item), CrTUtil.itemMeta(item));
     }
 
     /**

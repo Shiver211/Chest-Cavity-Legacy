@@ -4,10 +4,10 @@ import com.shiver.chestcavity.ability.builtin.AbilityActivationHelper;
 import com.shiver.chestcavity.capability.ChestCavityHelper;
 import com.shiver.chestcavity.capability.IChestCavity;
 import com.shiver.chestcavity.config.CCConfig;
+import com.shiver.chestcavity.entity.EntityDragonBreathCloud;
 import com.shiver.chestcavity.entity.EntityForcefulSpit;
 import com.shiver.chestcavity.registry.CCOrganScores;
 import net.minecraft.entity.Entity;
-import net.minecraft.entity.EntityAreaEffectCloud;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
@@ -31,6 +31,8 @@ import net.minecraft.util.math.Vec3d;
 final class QueuedProjectileAbilities {
 
     private static final float FORCEFUL_SPIT_VELOCITY = 2.0F;
+    private static final double MAX_DRAGON_BREATH_RANGE = 20.0D;
+    private static final float MAX_DRAGON_BREATH_RADIUS = 6.0F;
 
     private QueuedProjectileAbilities() {
     }
@@ -97,7 +99,7 @@ final class QueuedProjectileAbilities {
             return false;
         }
 
-        double range = Math.sqrt(breath / 2.0D) * 5.0D;
+        double range = Math.min(MAX_DRAGON_BREATH_RANGE, Math.sqrt(breath / 2.0D) * 5.0D);
         Vec3d eye = player.getPositionEyes(1.0F);
         Vec3d look = player.getLookVec();
         Vec3d end = eye.add(look.x * range, look.y * range, look.z * range);
@@ -118,12 +120,13 @@ final class QueuedProjectileAbilities {
         }
         y = MathHelper.floor(y) + 1;
 
-        EntityAreaEffectCloud cloud = new EntityAreaEffectCloud(player.world, x, y, z);
+        EntityDragonBreathCloud cloud = new EntityDragonBreathCloud(player.world, x, y, z);
         cloud.setOwner(player);
         double dx = cloud.posX - player.posX;
         double dz = cloud.posZ - player.posZ;
         double horizontal = Math.sqrt(dx * dx + dz * dz);
-        cloud.setRadius((float) Math.max(range / 2.0D, Math.min(range, horizontal)));
+        float radius = (float) Math.min(MAX_DRAGON_BREATH_RADIUS, Math.max(range / 2.0D, Math.min(range, horizontal)));
+        cloud.setRadius(radius);
         cloud.setDuration(200);
         cloud.setParticle(EnumParticleTypes.DRAGON_BREATH);
         cloud.addEffect(new PotionEffect(MobEffects.INSTANT_DAMAGE));

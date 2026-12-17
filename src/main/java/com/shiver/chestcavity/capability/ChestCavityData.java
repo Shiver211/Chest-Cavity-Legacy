@@ -24,6 +24,9 @@ import java.util.UUID;
 public class ChestCavityData implements IChestCavity {
 
     public static final int DEFAULT_SLOT_COUNT = 27;
+    public static final int MAX_COLUMNS = 18;
+    public static final int MAX_ROWS = 12;
+    public static final int MAX_SLOT_COUNT = MAX_COLUMNS * MAX_ROWS;
 
     private EntityLivingBase owner;
     private boolean opened;
@@ -43,6 +46,7 @@ public class ChestCavityData implements IChestCavity {
     private int liverTimer;
     private float metabolismRemainder;
     private float lungRemainder;
+    private float exhaleRemainder;
     private int furnaceProgress;
     private int photosynthesisProgress;
     private int connectedCrystalId = -1;
@@ -52,6 +56,10 @@ public class ChestCavityData implements IChestCavity {
     private int cleanDataVersion = -1;
     private boolean attributeModifiersDirty = true;
     private int lastAttributeRefreshTick = Integer.MIN_VALUE;
+    private transient ChestCavityType cachedAssignedType;
+    private transient ChestCavityType cachedType;
+    private transient String cachedDefaultTypeId;
+    private transient int cachedTypeVersion = -1;
 
     @Override
     public EntityLivingBase getOwner() {
@@ -60,7 +68,11 @@ public class ChestCavityData implements IChestCavity {
 
     @Override
     public void setOwner(EntityLivingBase owner) {
+        if (this.owner == owner) {
+            return;
+        }
         this.owner = owner;
+        invalidateTypeCache();
         if (owner != null) {
             if (compatibilityId == null) {
                 compatibilityId = owner.getUniqueID();
@@ -74,6 +86,36 @@ public class ChestCavityData implements IChestCavity {
         }
     }
 
+    public void invalidateTypeCache() {
+        cachedTypeVersion = -1;
+        cachedAssignedType = null;
+        cachedType = null;
+        cachedDefaultTypeId = null;
+    }
+
+    public boolean hasTypeCacheForVersion(int dataVersion) {
+        return cachedTypeVersion == dataVersion;
+    }
+
+    public ChestCavityType getCachedAssignedType(int dataVersion) {
+        return cachedTypeVersion == dataVersion ? cachedAssignedType : null;
+    }
+
+    public ChestCavityType getCachedType(int dataVersion, String defaultTypeId) {
+        if (cachedTypeVersion == dataVersion
+                && (cachedAssignedType != null || java.util.Objects.equals(cachedDefaultTypeId, defaultTypeId))) {
+            return cachedType;
+        }
+        return null;
+    }
+
+    public void updateTypeCache(int dataVersion, String defaultTypeId, ChestCavityType assignedType, ChestCavityType resolvedType) {
+        this.cachedTypeVersion = dataVersion;
+        this.cachedDefaultTypeId = defaultTypeId;
+        this.cachedAssignedType = assignedType;
+        this.cachedType = resolvedType;
+    }
+
     /**
      * 调整胸腔槽位容量。扩容时填充空物品，缩容时保留前序物品（已打开胸腔时或持有者为玩家时，若存在多余物品且处于服务端则安全掉落）。
      *
@@ -81,9 +123,7 @@ public class ChestCavityData implements IChestCavity {
      */
     @Override
     public void setSlotCount(int newSize) {
-        if (newSize <= 0) {
-            newSize = DEFAULT_SLOT_COUNT;
-        }
+        newSize = clampSlotCount(newSize);
         if (organs.size() == newSize) {
             return;
         }
@@ -105,6 +145,37 @@ public class ChestCavityData implements IChestCavity {
         this.organs = newOrgans;
         this.unmodifiableOrgans = new UnmodifiableNonNullList<>(this.organs, ItemStack.EMPTY);
         markScoresDirty();
+    }
+
+    /**
+     * 静默对齐槽位容量（用于反序列化或客户端打开动态胸腔时对齐容量），不触发掉落也不关闭界面。
+     *
+     * @param newSize 目标槽位数量。
+     * @param preserveExisting 是否保留原有槽位物品。
+     */
+    public void alignSlotCountSilently(int newSize, boolean preserveExisting) {
+        newSize = clampSlotCount(newSize);
+        if (organs.size() == newSize) {
+            if (!preserveExisting) {
+                organs.clear();
+            }
+            return;
+        }
+        NonNullList<ItemStack> newOrgans = NonNullList.withSize(newSize, ItemStack.EMPTY);
+        if (preserveExisting) {
+            for (int i = 0; i < Math.min(organs.size(), newSize); i++) {
+                newOrgans.set(i, organs.get(i));
+            }
+        }
+        this.organs = newOrgans;
+        this.unmodifiableOrgans = new UnmodifiableNonNullList<>(this.organs, ItemStack.EMPTY);
+    }
+
+    private static int clampSlotCount(int newSize) {
+        if (newSize <= 0) {
+            return DEFAULT_SLOT_COUNT;
+        }
+        return Math.min(newSize, MAX_SLOT_COUNT);
     }
 
     @Override
@@ -136,13 +207,17 @@ public class ChestCavityData implements IChestCavity {
             resetDimensions();
             return;
         }
-        boolean dimensionsChanged = this.customColumns != columns || this.customRows != rows;
-        this.customColumns = columns;
-        this.customRows = rows;
-        setSlotCount(columns * rows);
+        int clampedColumns = Math.min(columns, MAX_COLUMNS);
+        int clampedRows = Math.min(rows, MAX_ROWS);
+        boolean dimensionsChanged = this.customColumns != clampedColumns || this.customRows != clampedRows;
+        this.customColumns = clampedColumns;
+        this.customRows = clampedRows;
+        setSlotCount(clampedColumns * clampedRows);
         if (dimensionsChanged) {
+            ChestCavityUiBridge.closeViewers(owner);
             markScoresDirty();
             if (owner != null && owner.world != null && !owner.world.isRemote) {
+                ChestCavityHelper.recalculateOrganScores(this);
                 ChestCavityNetwork.sendChestCavitySync(owner);
             }
         }
@@ -157,8 +232,10 @@ public class ChestCavityData implements IChestCavity {
         int targetSize = type != null ? type.getSlotCount() : DEFAULT_SLOT_COUNT;
         setSlotCount(targetSize);
         if (hadCustom) {
+            ChestCavityUiBridge.closeViewers(owner);
             markScoresDirty();
             if (owner != null && owner.world != null && !owner.world.isRemote) {
+                ChestCavityHelper.recalculateOrganScores(this);
                 ChestCavityNetwork.sendChestCavitySync(owner);
             }
         }
@@ -287,16 +364,24 @@ public class ChestCavityData implements IChestCavity {
     }
 
     /**
-     * 直接设置指定分数项的器官分值。
+     * 直接设置指定分数项的器官分值（不会标脏触发下一 tick 从槽位重算覆盖）。
      *
      * @param id 分数标识。
      * @param value 要写入的分值。
      */
     @Override
     public void setOrganScore(String id, float value) {
+        if (id == null || Float.isNaN(value) || Float.isInfinite(value)) {
+            return;
+        }
+        if (owner != null && needsScoreRecalculation(DataLoaders.getDataVersion())) {
+            ChestCavityHelper.recalculateOrganScores(this);
+        }
         organScores.put(id, value);
         scoreChanges = true;
-        markScoresDirty();
+        attributeModifiersDirty = true;
+        scoresDirty = false;
+        cleanDataVersion = DataLoaders.getDataVersion();
     }
 
     /**
@@ -307,6 +392,12 @@ public class ChestCavityData implements IChestCavity {
      */
     @Override
     public void addOrganScore(String id, float value) {
+        if (id == null || Float.isNaN(value) || Float.isInfinite(value)) {
+            return;
+        }
+        if (owner != null && needsScoreRecalculation(DataLoaders.getDataVersion())) {
+            ChestCavityHelper.recalculateOrganScores(this);
+        }
         setOrganScore(id, getOrganScore(id) + value);
     }
 
@@ -317,7 +408,9 @@ public class ChestCavityData implements IChestCavity {
     public void clearOrganScores() {
         organScores.clear();
         scoreChanges = !oldOrganScores.isEmpty();
-        markScoresDirty();
+        attributeModifiersDirty = true;
+        scoresDirty = false;
+        cleanDataVersion = DataLoaders.getDataVersion();
     }
 
     /**
@@ -455,6 +548,16 @@ public class ChestCavityData implements IChestCavity {
         lungRemainder = value;
     }
 
+    @Override
+    public float getExhaleRemainder() {
+        return exhaleRemainder;
+    }
+
+    @Override
+    public void setExhaleRemainder(float value) {
+        exhaleRemainder = value;
+    }
+
     /**
      * 返回内置熔炉能力当前累计的进度。
      *
@@ -570,6 +673,7 @@ public class ChestCavityData implements IChestCavity {
         tag.setInteger("LiverTimer", liverTimer);
         tag.setFloat("MetabolismRemainder", metabolismRemainder);
         tag.setFloat("LungRemainder", lungRemainder);
+        tag.setFloat("ExhaleRemainder", exhaleRemainder);
         tag.setInteger("FurnaceProgress", furnaceProgress);
         tag.setInteger("PhotosynthesisProgress", photosynthesisProgress);
         tag.setInteger("SlotCount", getSlotCount());
@@ -589,6 +693,19 @@ public class ChestCavityData implements IChestCavity {
      */
     @Override
     public void deserializeNBT(NBTTagCompound tag) {
+        deserializeInternal(tag, true);
+    }
+
+    /**
+     * 从服务端同步包恢复胸腔数据，信任服务端下发的器官分数，避免客户端下一 tick 覆盖手动修改的分数。
+     *
+     * @param tag 服务端下发的 NBT 数据。
+     */
+    public void deserializeFromSync(NBTTagCompound tag) {
+        deserializeInternal(tag, false);
+    }
+
+    private void deserializeInternal(NBTTagCompound tag, boolean markDirtyForRecalculation) {
         opened = tag.getBoolean("Opened");
         if (tag.hasKey("opened", Constants.NBT.TAG_BYTE)) {
             opened = tag.getBoolean("opened");
@@ -605,28 +722,42 @@ public class ChestCavityData implements IChestCavity {
         liverTimer = readInt(tag, "LiverTimer", 0);
         metabolismRemainder = readFloat(tag, "MetabolismRemainder", 0.0F);
         lungRemainder = readFloat(tag, "LungRemainder", 0.0F);
+        exhaleRemainder = readFloat(tag, "ExhaleRemainder", 0.0F);
         furnaceProgress = readInt(tag, "FurnaceProgress", 0);
         photosynthesisProgress = readInt(tag, "PhotosynthesisProgress", 0);
 
         int targetSlots = -1;
         if (tag.hasKey("CustomColumns", Constants.NBT.TAG_INT) && tag.hasKey("CustomRows", Constants.NBT.TAG_INT)) {
-            customColumns = tag.getInteger("CustomColumns");
-            customRows = tag.getInteger("CustomRows");
-            targetSlots = customColumns * customRows;
+            int cols = tag.getInteger("CustomColumns");
+            int rows = tag.getInteger("CustomRows");
+            if (cols > 0 && rows > 0 && cols <= MAX_COLUMNS && rows <= MAX_ROWS) {
+                customColumns = cols;
+                customRows = rows;
+                targetSlots = cols * rows;
+            } else {
+                customColumns = -1;
+                customRows = -1;
+            }
         } else {
             customColumns = -1;
             customRows = -1;
+        }
+        if (targetSlots <= 0) {
             if (tag.hasKey("SlotCount", Constants.NBT.TAG_INT)) {
-                targetSlots = tag.getInteger("SlotCount");
+                int savedSlots = tag.getInteger("SlotCount");
+                if (savedSlots > 0 && savedSlots <= MAX_SLOT_COUNT) {
+                    targetSlots = savedSlots;
+                }
             }
             ChestCavityType type = owner != null ? ChestCavityHelper.getChestCavityType(this) : null;
             if (type != null) {
                 targetSlots = type.getSlotCount();
             }
         }
-        if (targetSlots > 0) {
-            ensureSlotCount(targetSlots);
+        if (targetSlots <= 0) {
+            targetSlots = DEFAULT_SLOT_COUNT;
         }
+        alignSlotCountSilently(targetSlots, false);
 
         // 按当前容量恢复，超出容量的存档器官直接丢弃。
         if (tag.hasKey("Inventory", Constants.NBT.TAG_LIST)) {
@@ -640,7 +771,11 @@ public class ChestCavityData implements IChestCavity {
             readScores(tag.getTagList("OrganScores", Constants.NBT.TAG_COMPOUND), organScores);
         }
         copyCurrentScoresToOld();
-        markScoresDirty();
+        if (markDirtyForRecalculation) {
+            markScoresDirty();
+        } else {
+            markScoresClean(DataLoaders.getDataVersion());
+        }
     }
 
     /**
@@ -848,10 +983,10 @@ public class ChestCavityData implements IChestCavity {
         }
 
         /**
-         * 返回指定槽位中的物品副本。
+         * 返回指定槽位中的物品引用（遵循 Forge IItemHandler 契约）。
          *
          * @param slot 槽位索引。
-         * @return 槽位中的物品副本。
+         * @return 槽位中的物品。
          */
         @Override
         public ItemStack getStackInSlot(int slot) {
@@ -859,7 +994,7 @@ public class ChestCavityData implements IChestCavity {
                 return ItemStack.EMPTY;
             }
             ItemStack stack = organs.get(slot);
-            return stack.isEmpty() ? ItemStack.EMPTY : stack.copy();
+            return stack.isEmpty() ? ItemStack.EMPTY : stack;
         }
 
         /**

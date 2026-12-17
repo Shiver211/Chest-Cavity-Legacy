@@ -1,10 +1,12 @@
 package com.shiver.chestcavity.network;
 
 import com.shiver.chestcavity.ability.ActiveOrganAbilities;
+import com.shiver.chestcavity.capability.ChestCavityData;
 import com.shiver.chestcavity.capability.ChestCavityHelper;
 import com.shiver.chestcavity.capability.IChestCavity;
 import com.shiver.chestcavity.chest.organs.OrganManager;
 import com.shiver.chestcavity.config.CCConfig;
+import com.shiver.chestcavity.data.DataLoaders;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.nbt.NBTTagCompound;
@@ -14,6 +16,10 @@ import net.minecraftforge.fml.common.network.simpleimpl.MessageContext;
 import net.minecraftforge.fml.common.network.simpleimpl.SimpleNetworkWrapper;
 import net.minecraftforge.fml.relauncher.Side;
 
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+
 /**
  * 负责胸腔系统的客户端与服务端网络同步。
  */
@@ -21,6 +27,8 @@ public final class ChestCavityNetwork {
 
     private static final String CHANNEL_NAME = com.shiver.chestcavity.Tags.MOD_ID;
     private static final SimpleNetworkWrapper CHANNEL = NetworkRegistry.INSTANCE.newSimpleChannel(CHANNEL_NAME);
+    private static final long HOTKEY_MIN_INTERVAL_NANOS = 50_000_000L;
+    private static final Map<UUID, Long> LAST_HOTKEY_ACTIVATION = new ConcurrentHashMap<UUID, Long>();
 
     private static boolean registered;
 
@@ -38,7 +46,8 @@ public final class ChestCavityNetwork {
             CHANNEL.registerMessage(MessageChestCavitySync.Handler.class, MessageChestCavitySync.class, id++, Side.CLIENT);
             CHANNEL.registerMessage(MessageHotkeyActivation.Handler.class, MessageHotkeyActivation.class, id++, Side.SERVER);
             CHANNEL.registerMessage(MessageOrganDataSync.Handler.class, MessageOrganDataSync.class, id++, Side.CLIENT);
-            CHANNEL.registerMessage(MessageMovementConfigSync.Handler.class, MessageMovementConfigSync.class, id, Side.CLIENT);
+            CHANNEL.registerMessage(MessageMovementConfigSync.Handler.class, MessageMovementConfigSync.class, id++, Side.CLIENT);
+            CHANNEL.registerMessage(MessageServerDataSync.Handler.class, MessageServerDataSync.class, id, Side.CLIENT);
             registered = true;
         }
         return true;
@@ -98,6 +107,16 @@ public final class ChestCavityNetwork {
     }
 
     /**
+     * 向指定玩家发送服务端的胸腔类型、实体分配、分数显示名及自定义能力轮盘数据。
+     *
+     * @param player 接收同步数据的玩家。
+     */
+    public static void sendServerDataSync(EntityPlayerMP player) {
+        register();
+        CHANNEL.sendTo(new MessageServerDataSync(DataLoaders.writeServerSyncData()), player);
+    }
+
+    /**
      * 向指定玩家发送参与双端运动计算的服务端配置。
      *
      * @param player 接收同步数据的玩家。
@@ -145,16 +164,55 @@ public final class ChestCavityNetwork {
     }
 
     /**
+     * 将服务端完整数据同步消息分发给客户端代理。
+     *
+     * @param message 收到的服务端数据同步消息。
+     */
+    static void handleClientServerDataSync(MessageServerDataSync message) {
+        com.shiver.chestcavity.ChestCavityLegacy.PROXY.handleServerDataSync(message);
+    }
+
+    /**
      * 在服务端处理玩家发来的快捷键激活请求。
      *
      * @param player 发起请求的玩家。
      * @param abilityId 要激活的能力标识。
      */
     static void handleHotkeyActivation(EntityPlayerMP player, String abilityId) {
+        if (player == null || !player.isEntityAlive() || player.isSpectator()
+                || abilityId == null || abilityId.isEmpty()
+                || abilityId.length() > MessageHotkeyActivation.MAX_ABILITY_ID_LENGTH) {
+            return;
+        }
+        long now = System.nanoTime();
+        Long previous = LAST_HOTKEY_ACTIVATION.get(player.getUniqueID());
+        if (previous != null && now - previous < HOTKEY_MIN_INTERVAL_NANOS) {
+            return;
+        }
+        LAST_HOTKEY_ACTIVATION.put(player.getUniqueID(), now);
+
         ChestCavityHelper.get(player).ifPresent(chestCavity -> {
-            ChestCavityHelper.recalculateOrganScores(chestCavity);
+            if (chestCavity instanceof ChestCavityData) {
+                ChestCavityData data = (ChestCavityData) chestCavity;
+                if (data.needsScoreRecalculation(DataLoaders.getDataVersion())) {
+                    ChestCavityHelper.recalculateOrganScores(chestCavity);
+                }
+            } else {
+                ChestCavityHelper.recalculateOrganScores(chestCavity);
+            }
             ActiveOrganAbilities.activate(player, chestCavity, abilityId);
         });
+    }
+
+    /**
+     * 玩家离线时清理热键限流记录，避免内存残留。
+     *
+     * @param playerId 离线玩家 UUID。
+     */
+    public static void clearPlayerRateLimit(UUID playerId) {
+        if (playerId != null) {
+            LAST_HOTKEY_ACTIVATION.remove(playerId);
+        }
     }
 
     /**

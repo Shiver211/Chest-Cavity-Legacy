@@ -315,7 +315,7 @@ public final class ChestCavityTypeApi {
      * @param typeId 类型标识。
      */
     private void registerNow(String typeId) {
-        if (typeId != null) {
+        if (typeId != null && !DataLoaders.FALLBACK_ID.equals(typeId)) {
             DataLoaders.registerType(typeId, new GeneratedChestCavityType());
         }
     }
@@ -524,11 +524,11 @@ public final class ChestCavityTypeApi {
      * @return 生成式胸腔类型；如果类型标识为空则返回 `null`。
      */
     private GeneratedChestCavityType getOrCreateGeneratedType(String typeId) {
-        if (typeId == null) {
+        if (typeId == null || DataLoaders.FALLBACK_ID.equals(typeId)) {
             return null;
         }
         ChestCavityType existing = DataLoaders.getTypes().get(typeId);
-        if (existing instanceof GeneratedChestCavityType) {
+        if (existing instanceof GeneratedChestCavityType && existing != DataLoaders.getFallbackType()) {
             return (GeneratedChestCavityType) existing;
         }
         GeneratedChestCavityType type = new GeneratedChestCavityType();
@@ -543,8 +543,13 @@ public final class ChestCavityTypeApi {
      * @return 已存在的生成式胸腔类型；如果不存在或类型不匹配则返回 `null`。
      */
     private GeneratedChestCavityType getGeneratedType(String typeId) {
+        if (typeId == null || DataLoaders.FALLBACK_ID.equals(typeId)) {
+            return null;
+        }
         ChestCavityType type = DataLoaders.getTypes().get(typeId);
-        return type instanceof GeneratedChestCavityType ? (GeneratedChestCavityType) type : null;
+        return type instanceof GeneratedChestCavityType && type != DataLoaders.getFallbackType()
+                ? (GeneratedChestCavityType) type
+                : null;
     }
 
     /**

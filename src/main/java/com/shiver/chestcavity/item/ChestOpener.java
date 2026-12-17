@@ -1,8 +1,11 @@
 package com.shiver.chestcavity.item;
 
+import com.shiver.chestcavity.capability.ChestCavityData;
 import com.shiver.chestcavity.capability.ChestCavityHelper;
 import com.shiver.chestcavity.capability.IChestCavity;
 import com.shiver.chestcavity.config.CCConfig;
+import com.shiver.chestcavity.data.DataLoaders;
+import com.shiver.chestcavity.organ.OrganCombatController;
 import com.shiver.chestcavity.ui.ChestCavityUiBridge;
 import javax.annotation.Nullable;
 
@@ -88,13 +91,36 @@ public class ChestOpener extends Item {
             return false;
         }
 
+        if (chestCavity instanceof ChestCavityData) {
+            if (((ChestCavityData) chestCavity).needsScoreRecalculation(DataLoaders.getDataVersion())) {
+                ChestCavityHelper.recalculateOrganScores(chestCavity);
+            }
+        } else {
+            ChestCavityHelper.recalculateOrganScores(chestCavity);
+        }
+
         if (chestCavity.getOrganScore(com.shiver.chestcavity.registry.CCOrganScores.EASE_OF_ACCESS) <= 0.0F) {
             float openerDamage = calculateOpenerDamage(target.getHealth(), CCConfig.CHEST_OPENER_DAMAGE, CCConfig.CHEST_OPENER_LETHAL);
-            if (openerDamage > 0.0F) {
+            boolean selfCreative = target == player && player.capabilities.disableDamage;
+            if (openerDamage > 0.0F && !selfCreative) {
                 DamageSource damageSource = shouldKnockback && target != player
                         ? DamageSource.causePlayerDamage(player)
                         : DamageSource.GENERIC;
-                target.attackEntityFrom(damageSource, openerDamage);
+                if (!CCConfig.CHEST_OPENER_LETHAL) {
+                    float maxAllowed = Math.max(0.0F, target.getHealth() - 1.0F);
+                    float predicted = OrganCombatController.applyDefense(chestCavity, damageSource, openerDamage);
+                    if (predicted > maxAllowed && predicted > 0.0F) {
+                        openerDamage = openerDamage * (maxAllowed / predicted);
+                    }
+                }
+                if (openerDamage > 0.0F) {
+                    if (!target.attackEntityFrom(damageSource, openerDamage)) {
+                        return false;
+                    }
+                } else {
+                    target.world.playSound(null, target.posX, target.posY, target.posZ,
+                            SoundEvents.BLOCK_CHEST_OPEN, SoundCategory.PLAYERS, 0.75F, 1.0F);
+                }
             } else {
                 target.world.playSound(null, target.posX, target.posY, target.posZ,
                         SoundEvents.BLOCK_CHEST_OPEN, SoundCategory.PLAYERS, 0.75F, 1.0F);
@@ -136,8 +162,10 @@ public class ChestOpener extends Item {
             return false;
         }
 
-        if (target instanceof EntityPlayer && target != player && !CCConfig.CAN_OPEN_OTHER_PLAYERS) {
-            return false;
+        if (target instanceof EntityPlayer && target != player) {
+            if (!CCConfig.CAN_OPEN_OTHER_PLAYERS || !player.canAttackPlayer((EntityPlayer) target)) {
+                return false;
+            }
         }
 
         IChestCavity chestCavity = ChestCavityHelper.getOrNull(target);

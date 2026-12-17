@@ -27,7 +27,7 @@ public final class CrTOrganData {
      */
     @ZenMethod
     public static void register(IItemStack item, Map<String, Float> scores) {
-        ChestCavityApis.ORGANS.register(CrTUtil.itemId(item), CrTUtil.ensureFloatMap(scores));
+        ChestCavityApis.ORGANS.register(CrTUtil.itemId(item), CrTUtil.itemMeta(item), CrTUtil.ensureFloatMap(scores));
     }
 
     /**
@@ -38,7 +38,7 @@ public final class CrTOrganData {
      */
     @ZenMethod
     public static void registerPseudo(IItemStack item, Map<String, Float> scores) {
-        ChestCavityApis.ORGANS.registerPseudo(CrTUtil.itemId(item), CrTUtil.ensureFloatMap(scores));
+        ChestCavityApis.ORGANS.registerPseudo(CrTUtil.itemId(item), CrTUtil.itemMeta(item), CrTUtil.ensureFloatMap(scores));
     }
 
     /**
@@ -50,7 +50,7 @@ public final class CrTOrganData {
      */
     @ZenMethod
     public static void addScore(IItemStack item, String scoreId, float value) {
-        ChestCavityApis.ORGANS.addScore(CrTUtil.itemId(item), scoreId, value);
+        ChestCavityApis.ORGANS.addScore(CrTUtil.itemId(item), CrTUtil.itemMeta(item), scoreId, value);
     }
 
     /**
@@ -61,7 +61,7 @@ public final class CrTOrganData {
      */
     @ZenMethod
     public static void removeScore(IItemStack item, String scoreId) {
-        ChestCavityApis.ORGANS.removeScore(CrTUtil.itemId(item), scoreId);
+        ChestCavityApis.ORGANS.removeScore(CrTUtil.itemId(item), CrTUtil.itemMeta(item), scoreId);
     }
 
     /**
@@ -71,7 +71,7 @@ public final class CrTOrganData {
      */
     @ZenMethod
     public static void remove(IItemStack item) {
-        ChestCavityApis.ORGANS.remove(CrTUtil.itemId(item));
+        ChestCavityApis.ORGANS.remove(CrTUtil.itemId(item), CrTUtil.itemMeta(item));
     }
 
     /**
@@ -82,7 +82,7 @@ public final class CrTOrganData {
      */
     @ZenMethod
     public static void setPseudo(IItemStack item, boolean value) {
-        ChestCavityApis.ORGANS.setPseudo(CrTUtil.itemId(item), value);
+        ChestCavityApis.ORGANS.setPseudo(CrTUtil.itemId(item), CrTUtil.itemMeta(item), value);
     }
 
     /**
@@ -93,7 +93,7 @@ public final class CrTOrganData {
      */
     @ZenMethod
     public static CrTOrganDataView get(IItemStack item) {
-        OrganDataView view = ChestCavityApis.ORGANS.get(CrTUtil.itemId(item));
+        OrganDataView view = ChestCavityApis.ORGANS.get(CrTUtil.itemId(item), CrTUtil.itemMeta(item));
         return view == null ? null : new CrTOrganDataView(view);
     }
 }

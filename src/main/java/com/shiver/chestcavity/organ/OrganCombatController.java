@@ -19,6 +19,7 @@ import net.minecraft.init.MobEffects;
 import net.minecraft.item.ItemFishFood;
 import net.minecraft.item.ItemFood;
 import net.minecraft.item.ItemStack;
+import net.minecraft.potion.Potion;
 import net.minecraft.potion.PotionEffect;
 import net.minecraft.potion.PotionUtils;
 import net.minecraft.util.DamageSource;
@@ -82,7 +83,8 @@ public final class OrganCombatController {
             float defenseDelta = chestCavity.getOrganScore(CCOrganScores.DEFENSE)
                     - type.getDefaultOrganScore(CCOrganScores.DEFENSE);
             if (defenseDelta != 0.0F) {
-                damage = (float) (damage * Math.pow(1.0F - CCConfig.BONE_DEFENSE, defenseDelta / DEFENSE_HALF_DAMAGE_STEP));
+                float boneDefense = Math.max(0.0F, Math.min(0.9999F, CCConfig.BONE_DEFENSE));
+                damage = (float) (damage * Math.pow(1.0F - boneDefense, defenseDelta / DEFENSE_HALF_DAMAGE_STEP));
             }
         }
 
@@ -136,6 +138,9 @@ public final class OrganCombatController {
      */
     public static void adjustIncomingPotionEffect(EntityLivingBase entity, PotionEffect effect) {
         if (entity == null || effect == null || effect.getPotion() == null || effect.getDuration() <= 1) {
+            return;
+        }
+        if (isInternalTimerPotion(effect.getPotion())) {
             return;
         }
 
@@ -262,7 +267,28 @@ public final class OrganCombatController {
         if (score <= 0.0F || damage <= 0.0F) {
             return damage;
         }
-        return (float) (damage * Math.pow(1.0F - defense, score / 4.0F));
+        float safeDefense = Math.max(0.0F, Math.min(0.9999F, defense));
+        return (float) (damage * Math.pow(1.0F - safeDefense, score / 4.0F));
+    }
+
+    /**
+     * 判断该药水是否属于模组内部计时器/燃料/冷却药水，避免被解毒或净化错误篡改时长。
+     */
+    private static boolean isInternalTimerPotion(Potion potion) {
+        return potion == CCPotions.ORGAN_REJECTION
+                || potion == CCPotions.WATER_VULNERABILITY
+                || potion == CCPotions.FURNACE_POWER
+                || potion == CCPotions.ARROW_DODGE_COOLDOWN
+                || potion == CCPotions.DRAGON_BOMB_COOLDOWN
+                || potion == CCPotions.DRAGON_BREATH_COOLDOWN
+                || potion == CCPotions.EXPLOSION_COOLDOWN
+                || potion == CCPotions.FORCEFUL_SPIT_COOLDOWN
+                || potion == CCPotions.GHASTLY_COOLDOWN
+                || potion == CCPotions.IRON_REPAIR_COOLDOWN
+                || potion == CCPotions.PYROMANCY_COOLDOWN
+                || potion == CCPotions.SHULKER_BULLET_COOLDOWN
+                || potion == CCPotions.SILK_COOLDOWN
+                || potion == CCPotions.VENOM_COOLDOWN;
     }
 
     /**

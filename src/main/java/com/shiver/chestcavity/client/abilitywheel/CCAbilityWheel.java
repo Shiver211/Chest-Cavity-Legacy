@@ -31,6 +31,13 @@ public final class CCAbilityWheel {
     }
 
     /**
+     * 在客户端断开连接或切换世界时彻底重置轮盘状态，避免状态泄漏与鼠标脱焦。
+     */
+    public static void resetState() {
+        STATE.reset(Minecraft.getMinecraft());
+    }
+
+    /**
      * 在游戏 HUD 渲染阶段绘制能力轮盘和分数摘要。
      *
      * @param event Forge HUD 渲染事件。
@@ -42,7 +49,8 @@ public final class CCAbilityWheel {
         }
 
         Minecraft minecraft = Minecraft.getMinecraft();
-        if (minecraft.player == null || minecraft.gameSettings.showDebugInfo) {
+        if (minecraft.player == null || minecraft.currentScreen != null || minecraft.gameSettings.showDebugInfo) {
+            STATE.close(minecraft);
             return;
         }
 

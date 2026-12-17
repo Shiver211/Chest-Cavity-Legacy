@@ -14,6 +14,7 @@ import com.cleanroommc.modularui.widgets.SlotGroupWidget;
 import com.cleanroommc.modularui.widgets.slot.ItemSlot;
 import com.cleanroommc.modularui.widgets.slot.ModularSlot;
 import com.shiver.chestcavity.Tags;
+import com.shiver.chestcavity.capability.ChestCavityData;
 import com.shiver.chestcavity.capability.ChestCavityHelper;
 import com.shiver.chestcavity.capability.IChestCavity;
 import com.shiver.chestcavity.chest.types.ChestCavityType;
@@ -233,6 +234,14 @@ public class ChestCavityUiHolder implements IGuiHolder<ChestCavityGuiData> {
         int rows = data.getRows() > 0 ? data.getRows() : (type != null ? type.getRows() : ChestCavityUiBridge.DEFAULT_ROWS);
         int slotCount = columns * rows;
 
+        if (chestCavity != null && chestCavity.getSlotCount() != slotCount) {
+            if (chestCavity instanceof ChestCavityData) {
+                ((ChestCavityData) chestCavity).alignSlotCountSilently(slotCount, true);
+            } else {
+                chestCavity.ensureSlotCount(slotCount);
+            }
+        }
+
         IItemHandlerModifiable handler = chestCavity == null
                 ? new ItemStackHandler(slotCount)
                 : chestCavity.getOrganInventory();
@@ -272,6 +281,9 @@ public class ChestCavityUiHolder implements IGuiHolder<ChestCavityGuiData> {
                 .asWidget()
                 .pos(8, 6));
 
+        // 注册胸腔槽位组，确保 ModularUI Shift+点击与整理交互正确路由
+        syncManager.registerSlotGroup(ChestCavityUiBridge.PANEL_ID, columns);
+
         // 胸腔器官槽位
         for (int slot = 0; slot < slotCount; slot++) {
             int col = slot % columns;
@@ -280,6 +292,7 @@ public class ChestCavityUiHolder implements IGuiHolder<ChestCavityGuiData> {
             int y = startY + row * 18;
             boolean forbidden = chestCavity != null && ChestCavityHelper.isSlotForbidden(chestCavity, slot);
             ModularSlot modularSlot = new ModularSlot(handler, slot)
+                    .slotGroup(ChestCavityUiBridge.PANEL_ID)
                     .canPut(!forbidden)
                     .canTake(!forbidden)
                     .canDragInto(!forbidden);

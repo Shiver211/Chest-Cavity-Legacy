@@ -5,13 +5,11 @@ import com.shiver.chestcavity.capability.ChestCavityHelper;
 import com.shiver.chestcavity.capability.ChestCavityProvider;
 import com.shiver.chestcavity.capability.IChestCavity;
 import com.shiver.chestcavity.mixin.EntityCreeperAccessor;
-import com.shiver.chestcavity.network.ChestCavityNetwork;
 import com.shiver.chestcavity.potion.FurnacePower;
 import com.shiver.chestcavity.registry.CCOrganScores;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.monster.EntityCreeper;
-import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraftforge.event.AttachCapabilitiesEvent;
 import net.minecraftforge.event.entity.living.LivingEvent;
 import net.minecraftforge.event.entity.living.PotionEvent;
@@ -79,17 +77,13 @@ public final class ChestCavityLifecycleEvents {
     }
 
     /**
-     * 在玩家克隆时复制胸腔数据并重新同步客户端。
+     * 在玩家克隆时复制胸腔数据（客户端同步延迟至重生或切换维度完成事件，避免发包丢失）。
      *
      * @param event 玩家克隆事件。
      */
     @SubscribeEvent
     public static void playerClone(PlayerEvent.Clone event) {
         ChestCavityHelper.copy(event.getOriginal(), event.getEntityPlayer(), event.isWasDeath());
-        if (event.getEntityPlayer() instanceof EntityPlayerMP) {
-            ChestCavityNetwork.sendChestCavitySyncTo(event.getEntityPlayer(), (EntityPlayerMP) event.getEntityPlayer());
-            ChestCavityNetwork.sendOrganDataSync((EntityPlayerMP) event.getEntityPlayer());
-        }
     }
 
     /**

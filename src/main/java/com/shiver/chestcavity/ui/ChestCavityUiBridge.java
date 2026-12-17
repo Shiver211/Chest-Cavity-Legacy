@@ -4,6 +4,7 @@ import com.cleanroommc.modularui.factory.GuiData;
 import com.cleanroommc.modularui.screen.ModularContainer;
 import com.shiver.chestcavity.capability.ChestCavityHelper;
 import com.shiver.chestcavity.capability.IChestCavity;
+import com.shiver.chestcavity.network.ChestCavityNetwork;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
@@ -91,6 +92,8 @@ public final class ChestCavityUiBridge {
             return false;
         }
 
+        // 开窗前向打开者下发目标最新胸腔数据，确保客户端维度与槽位一致
+        ChestCavityNetwork.sendChestCavitySyncTo(target, player);
         ChestCavityGuiFactory.open(player, data);
         return true;
     }

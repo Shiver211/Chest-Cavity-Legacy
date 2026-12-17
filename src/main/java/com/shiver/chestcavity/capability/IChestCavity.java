@@ -317,6 +317,23 @@ public interface IChestCavity {
     void setLungRemainder(float value);
 
     /**
+     * 返回浮力呼气技能保留下来的小数余量。
+     *
+     * @return 呼气余量。
+     */
+    default float getExhaleRemainder() {
+        return 0.0F;
+    }
+
+    /**
+     * 设置浮力呼气技能保留下来的小数余量。
+     *
+     * @param value 呼气余量。
+     */
+    default void setExhaleRemainder(float value) {
+    }
+
+    /**
      * 返回内置熔炉能力当前累计的进度。
      *
      * @return 熔炉进度。

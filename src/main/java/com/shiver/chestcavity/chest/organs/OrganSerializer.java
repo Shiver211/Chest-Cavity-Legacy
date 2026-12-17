@@ -4,6 +4,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.shiver.chestcavity.ChestCavityLegacy;
 import net.minecraft.util.ResourceLocation;
+import net.minecraftforge.oredict.OreDictionary;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -31,7 +32,19 @@ public final class OrganSerializer {
             data.setPseudoOrgan(json.get("pseudoOrgan").getAsBoolean());
         }
         data.setOrganScores(readOrganScores(id, json.get("organScores")));
-        return new OrganEntry(new ResourceLocation(json.get("itemID").getAsString()), data);
+        int metadata = OreDictionary.WILDCARD_VALUE;
+        if (json.has("meta")) {
+            try {
+                metadata = json.get("meta").getAsInt();
+            } catch (Exception ignored) {
+            }
+        } else if (json.has("damage")) {
+            try {
+                metadata = json.get("damage").getAsInt();
+            } catch (Exception ignored) {
+            }
+        }
+        return new OrganEntry(new ResourceLocation(json.get("itemID").getAsString()), metadata, data);
     }
 
     /**
@@ -71,16 +84,19 @@ public final class OrganSerializer {
      */
     public static final class OrganEntry {
         public final ResourceLocation itemId;
+        public final int metadata;
         public final OrganData data;
 
         /**
-        * 创建一个器官条目。
-        *
-        * @param itemId 器官物品的注册名。
-        * @param data 对应的器官数据。
-        */
-        private OrganEntry(ResourceLocation itemId, OrganData data) {
+         * 创建一个器官条目。
+         *
+         * @param itemId 器官物品的注册名。
+         * @param metadata 物品元数据或通配符。
+         * @param data 对应的器官数据。
+         */
+        private OrganEntry(ResourceLocation itemId, int metadata, OrganData data) {
             this.itemId = itemId;
+            this.metadata = metadata;
             this.data = data;
         }
     }

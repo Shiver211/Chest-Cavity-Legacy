@@ -7,6 +7,7 @@ import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.ResourceLocation;
+import net.minecraftforge.oredict.OreDictionary;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -137,25 +138,57 @@ public final class ChestCavityView {
     }
 
     /**
-     * 判断胸腔中是否存在指定物品对应的器官。
+     * 判断胸腔中是否存在指定物品对应的器官（通配元数据）。
      *
      * @param itemId 物品注册名。
      * @return `true` 表示存在至少一个。
      */
     public boolean hasOrgan(ResourceLocation itemId) {
-        return getOrganCount(itemId) > 0;
+        return getOrganCount(itemId, OreDictionary.WILDCARD_VALUE) > 0;
     }
 
     /**
-     * 统计指定器官物品在胸腔中的总数量。
+     * 判断胸腔中是否存在指定物品及元数据对应的器官。
+     *
+     * @param itemId 物品注册名。
+     * @param metadata 物品元数据或 `OreDictionary.WILDCARD_VALUE`。
+     * @return `true` 表示存在至少一个。
+     */
+    public boolean hasOrgan(ResourceLocation itemId, int metadata) {
+        return getOrganCount(itemId, metadata) > 0;
+    }
+
+    /**
+     * 判断胸腔中是否存在与目标物品堆（含元数据）匹配的器官。
+     *
+     * @param target 目标物品堆。
+     * @return `true` 表示存在至少一个。
+     */
+    public boolean hasOrgan(ItemStack target) {
+        return getOrganCount(target) > 0;
+    }
+
+    /**
+     * 统计指定器官物品在胸腔中的总数量（通配元数据）。
      *
      * @param itemId 物品注册名。
      * @return 器官总数量。
      */
     public int getOrganCount(ResourceLocation itemId) {
+        return getOrganCount(itemId, OreDictionary.WILDCARD_VALUE);
+    }
+
+    /**
+     * 统计指定物品及元数据在胸腔中的总数量。
+     *
+     * @param itemId 物品注册名。
+     * @param metadata 物品元数据或 `OreDictionary.WILDCARD_VALUE`。
+     * @return 器官总数量。
+     */
+    public int getOrganCount(ResourceLocation itemId, int metadata) {
         int count = 0;
         for (ItemStack stack : chestCavity.getOrgans()) {
-            if (matches(stack, itemId)) {
+            if (matches(stack, itemId, metadata)) {
                 count += stack.getCount();
             }
         }
@@ -163,15 +196,39 @@ public final class ChestCavityView {
     }
 
     /**
-     * 返回所有匹配指定器官物品的槽位索引。
+     * 统计与目标物品堆（含元数据）匹配的器官总数量。
+     *
+     * @param target 目标物品堆。
+     * @return 器官总数量。
+     */
+    public int getOrganCount(ItemStack target) {
+        if (target == null || target.isEmpty() || target.getItem() == null) {
+            return 0;
+        }
+        return getOrganCount(target.getItem().getRegistryName(), target.getMetadata());
+    }
+
+    /**
+     * 返回所有匹配指定器官物品的槽位索引（通配元数据）。
      *
      * @param itemId 物品注册名。
      * @return 匹配到的槽位索引数组。
      */
     public int[] getOrganSlots(ResourceLocation itemId) {
+        return getOrganSlots(itemId, OreDictionary.WILDCARD_VALUE);
+    }
+
+    /**
+     * 返回所有匹配指定物品及元数据的槽位索引。
+     *
+     * @param itemId 物品注册名。
+     * @param metadata 物品元数据或 `OreDictionary.WILDCARD_VALUE`。
+     * @return 匹配到的槽位索引数组。
+     */
+    public int[] getOrganSlots(ResourceLocation itemId, int metadata) {
         List<Integer> slots = new ArrayList<Integer>();
         for (int i = 0; i < chestCavity.getSlotCount(); i++) {
-            if (matches(chestCavity.getOrgan(i), itemId)) {
+            if (matches(chestCavity.getOrgan(i), itemId, metadata)) {
                 slots.add(i);
             }
         }
@@ -180,6 +237,19 @@ public final class ChestCavityView {
             result[i] = slots.get(i);
         }
         return result;
+    }
+
+    /**
+     * 返回所有匹配目标物品堆（含元数据）的槽位索引。
+     *
+     * @param target 目标物品堆。
+     * @return 匹配到的槽位索引数组。
+     */
+    public int[] getOrganSlots(ItemStack target) {
+        if (target == null || target.isEmpty() || target.getItem() == null) {
+            return new int[0];
+        }
+        return getOrganSlots(target.getItem().getRegistryName(), target.getMetadata());
     }
 
     /**
@@ -358,17 +428,21 @@ public final class ChestCavityView {
     }
 
     /**
-     * 判断一个物品堆是否与目标物品注册名匹配。
+     * 判断一个物品堆是否与目标物品注册名和元数据匹配。
      *
      * @param stack 要检查的物品堆。
      * @param itemId 目标物品注册名。
+     * @param metadata 目标元数据（`OreDictionary.WILDCARD_VALUE` 或负值表示通配）。
      * @return `true` 表示匹配成功。
      */
-    private boolean matches(ItemStack stack, ResourceLocation itemId) {
+    private boolean matches(ItemStack stack, ResourceLocation itemId, int metadata) {
         if (stack == null || stack.isEmpty() || itemId == null) {
             return false;
         }
         Item item = stack.getItem();
-        return item != null && itemId.equals(item.getRegistryName());
+        if (item == null || !itemId.equals(item.getRegistryName())) {
+            return false;
+        }
+        return metadata < 0 || metadata == OreDictionary.WILDCARD_VALUE || stack.getMetadata() == metadata;
     }
 }

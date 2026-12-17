@@ -1,6 +1,7 @@
 package com.shiver.chestcavity.registry;
 
 import com.shiver.chestcavity.Tags;
+import com.shiver.chestcavity.entity.EntityDragonBreathCloud;
 import com.shiver.chestcavity.entity.EntityForcefulSpit;
 
 import net.minecraft.enchantment.Enchantment;
@@ -65,6 +66,12 @@ public final class RegistryHandler {
                 .id(new ResourceLocation(Tags.MOD_ID, "forceful_spit"), 0)
                 .name("forceful_spit")
                 .tracker(64, 10, true)
+                .build());
+        event.getRegistry().register(EntityEntryBuilder.create()
+                .entity(EntityDragonBreathCloud.class)
+                .id(new ResourceLocation(Tags.MOD_ID, "dragon_breath_cloud"), 1)
+                .name("dragon_breath_cloud")
+                .tracker(160, Integer.MAX_VALUE, true)
                 .build());
     }
 }

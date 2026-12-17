@@ -355,7 +355,7 @@ public final class OrganLifecycleController {
      */
     private static void publishOrganChange(IChestCavity chestCavity, int slot, ItemStack oldStack, ItemStack newStack) {
         EntityLivingBase owner = chestCavity.getOwner();
-        if (owner == null) {
+        if (owner == null || owner.world == null || owner.world.isRemote) {
             return;
         }
         ChestCavityType type = ChestCavityHelper.getChestCavityType(chestCavity);

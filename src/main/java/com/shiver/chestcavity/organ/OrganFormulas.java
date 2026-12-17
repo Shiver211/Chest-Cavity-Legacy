@@ -114,21 +114,31 @@ public final class OrganFormulas {
 
         if (airLoss > 0.0F) {
             if (oldAir == vanillaNewAir) {
-                airLoss = 0.0F;
-            } else {
-                airLoss *= (oldAir - vanillaNewAir);
-                if (airLoss > 0.0F) {
-                    float lungRatio = 20.0F;
-                    if (capacity != 0.0F) {
-                        lungRatio = Math.min(2.0F / capacity, 20.0F);
-                    }
-                    airLoss = (airLoss * lungRatio) + remainder;
-                }
+                return new BreathTick(oldAir, remainder, false);
             }
+            airLoss *= (oldAir - vanillaNewAir);
+            if (airLoss > 0.0F) {
+                float lungRatio = capacity > 0.0F ? Math.min(2.0F / capacity, 20.0F) : 20.0F;
+                airLoss = (airLoss * lungRatio) + remainder;
+            } else {
+                return new BreathTick(oldAir, remainder, false);
+            }
+        } else {
+            if (oldAir >= maxAir) {
+                return new BreathTick(maxAir, 0.0F, false);
+            }
+            if (airLoss == 0.0F) {
+                return new BreathTick(oldAir, remainder, false);
+            }
+            airLoss += remainder;
         }
 
-        float nextRemainder = airLoss % 1.0F;
-        int airResult = Math.min(oldAir - ((int) airLoss), maxAir);
+        int wholeLoss = (int) airLoss;
+        float nextRemainder = airLoss - wholeLoss;
+        int airResult = Math.min(oldAir - wholeLoss, maxAir);
+        if (airResult >= maxAir && airLoss < 0.0F) {
+            nextRemainder = 0.0F;
+        }
         boolean drown = false;
         if (airResult <= -20) {
             airResult = 0;
@@ -138,7 +148,7 @@ public final class OrganFormulas {
         return new BreathTick(airResult, nextRemainder, drown);
     }
 
-    public static BreathTick applyBreathOnLand(int oldAir, int airGain, float recovery, float capacity, float waterBreath,
+    public static BreathTick applyBreathOnLand(int currentAir, int airGain, float recovery, float capacity, float waterBreath,
                                                boolean sprinting, boolean wet, boolean waterBreathing,
                                                boolean respirationCancels, float remainder, int maxAir) {
         float airLoss = waterBreathing ? 0.0F : 1.0F;
@@ -152,20 +162,26 @@ public final class OrganFormulas {
 
         if (airLoss > 0.0F) {
             if (respirationCancels) {
-                airLoss = 0.0F;
-            } else {
-                float breathRatio = 20.0F;
-                if (capacity != 0.0F) {
-                    breathRatio = Math.min(2.0F / capacity, 20.0F);
-                }
-                airLoss = (airLoss * breathRatio) + remainder;
+                return new BreathTick(currentAir, remainder, false);
             }
-        } else if (oldAir == maxAir) {
-            return new BreathTick(oldAir, remainder, false);
+            float breathRatio = capacity > 0.0F ? Math.min(2.0F / capacity, 20.0F) : 20.0F;
+            airLoss = (airLoss * breathRatio) + remainder;
+        } else {
+            if (currentAir >= maxAir) {
+                return new BreathTick(maxAir, 0.0F, false);
+            }
+            if (airLoss == 0.0F) {
+                return new BreathTick(currentAir, remainder, false);
+            }
+            airLoss += remainder;
         }
 
-        float nextRemainder = airLoss % 1.0F;
-        int airResult = Math.min(oldAir - ((int) airLoss) - airGain, maxAir);
+        int wholeLoss = (int) airLoss;
+        float nextRemainder = airLoss - wholeLoss;
+        int airResult = Math.min(currentAir - wholeLoss, maxAir);
+        if (airResult >= maxAir && airLoss < 0.0F) {
+            nextRemainder = 0.0F;
+        }
         boolean drown = false;
         if (airResult <= -20) {
             airResult = 0;
@@ -176,9 +192,16 @@ public final class OrganFormulas {
     }
 
     public static AirLoss buoyantExhale(float breathRecovery, float remainder) {
-        float breathLoss = breathRecovery * BUOYANT_EXHALE_AIR_COST - remainder;
-        float nextRemainder = 1.0F - (breathLoss % 1.0F);
-        return new AirLoss((int) breathLoss, nextRemainder);
+        if (breathRecovery <= 0.0F) {
+            return new AirLoss(0, Math.max(0.0F, remainder));
+        }
+        float safeRemainder = (Float.isNaN(remainder) || Float.isInfinite(remainder) || remainder < 0.0F)
+                ? 0.0F
+                : (remainder % 1.0F);
+        float totalLoss = breathRecovery * BUOYANT_EXHALE_AIR_COST + safeRemainder;
+        int wholeAir = (int) totalLoss;
+        float nextRemainder = totalLoss - wholeAir;
+        return new AirLoss(wholeAir, nextRemainder);
     }
 
     public static final class MetabolismTick {

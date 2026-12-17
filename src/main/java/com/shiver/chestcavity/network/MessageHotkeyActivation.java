@@ -13,6 +13,8 @@ import net.minecraftforge.fml.relauncher.Side;
  */
 public class MessageHotkeyActivation implements IMessage {
 
+    public static final int MAX_ABILITY_ID_LENGTH = 128;
+
     private String abilityId = "unknown";
 
     public MessageHotkeyActivation() {
@@ -24,7 +26,7 @@ public class MessageHotkeyActivation implements IMessage {
      * @param abilityId 要激活的能力标识。
      */
     public MessageHotkeyActivation(String abilityId) {
-        this.abilityId = abilityId;
+        this.abilityId = abilityId == null ? "" : abilityId;
     }
 
     /**
@@ -43,7 +45,7 @@ public class MessageHotkeyActivation implements IMessage {
      */
     @Override
     public void fromBytes(ByteBuf buf) {
-        abilityId = new PacketBuffer(buf).readString(32767);
+        abilityId = new PacketBuffer(buf).readString(MAX_ABILITY_ID_LENGTH);
     }
 
     /**
@@ -53,7 +55,11 @@ public class MessageHotkeyActivation implements IMessage {
      */
     @Override
     public void toBytes(ByteBuf buf) {
-        new PacketBuffer(buf).writeString(abilityId);
+        String safeId = abilityId == null ? "" : abilityId;
+        if (safeId.length() > MAX_ABILITY_ID_LENGTH) {
+            safeId = safeId.substring(0, MAX_ABILITY_ID_LENGTH);
+        }
+        new PacketBuffer(buf).writeString(safeId);
     }
 
     /**

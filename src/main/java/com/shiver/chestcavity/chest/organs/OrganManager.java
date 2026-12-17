@@ -2,12 +2,14 @@ package com.shiver.chestcavity.chest.organs;
 
 import com.google.gson.JsonObject;
 import com.shiver.chestcavity.ChestCavityLegacy;
+import com.shiver.chestcavity.data.DataLoaders;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.common.util.Constants;
 import net.minecraftforge.fml.common.registry.ForgeRegistries;
+import net.minecraftforge.oredict.OreDictionary;
 
 import java.util.Map;
 
@@ -17,10 +19,11 @@ import java.util.Map;
 public final class OrganManager {
 
     private static final OrganSerializer SERIALIZER = new OrganSerializer();
-    private static final int SYNC_VERSION = 1;
+    private static final int SYNC_VERSION = 2;
     private static final String VERSION_TAG = "Version";
     private static final String ORGANS_TAG = "Organs";
     private static final String ITEM_ID_TAG = "ItemId";
+    private static final String META_TAG = "Meta";
     private static final String DATA_TAG = "Data";
 
     private OrganManager() {
@@ -48,7 +51,7 @@ public final class OrganManager {
             ChestCavityLegacy.LOGGER.info("Skipping organ {} because item {} is not registered in 1.12.2.", id, entry.itemId);
             return;
         }
-        OrganData.register(entry.itemId, entry.data);
+        OrganData.register(entry.itemId, entry.metadata, entry.data);
     }
 
     /**
@@ -86,40 +89,49 @@ public final class OrganManager {
             organTag.setTag(DATA_TAG, entry.getValue().toNbt());
             organs.appendTag(organTag);
         }
+        for (Map.Entry<OrganData.OrganKey, OrganData> entry : OrganData.getMetaRegistry().entrySet()) {
+            NBTTagCompound organTag = new NBTTagCompound();
+            organTag.setString(ITEM_ID_TAG, entry.getKey().getItemId().toString());
+            organTag.setInteger(META_TAG, entry.getKey().getMetadata());
+            organTag.setTag(DATA_TAG, entry.getValue().toNbt());
+            organs.appendTag(organTag);
+        }
         root.setInteger(VERSION_TAG, SYNC_VERSION);
         root.setTag(ORGANS_TAG, organs);
         return root;
     }
 
     /**
-     * 用 NBT 数据重建当前器官注册表。
+     * 用 NBT 数据重建当前器官注册表，并失效所有胸腔类型的派生缓存及递增数据版本号。
      *
      * @param root 序列化后的器官注册表数据。
      */
     public static void readRegistryFromNbt(NBTTagCompound root) {
         clear();
-        if (root == null || !root.hasKey(ORGANS_TAG, Constants.NBT.TAG_LIST)) {
-            return;
-        }
-
-        NBTTagList organs = root.getTagList(ORGANS_TAG, Constants.NBT.TAG_COMPOUND);
-        for (int i = 0; i < organs.tagCount(); i++) {
-            NBTTagCompound organTag = organs.getCompoundTagAt(i);
-            if (!organTag.hasKey(ITEM_ID_TAG, Constants.NBT.TAG_STRING)
-                    || !organTag.hasKey(DATA_TAG, Constants.NBT.TAG_COMPOUND)) {
-                continue;
-            }
-
-            try {
-                ResourceLocation itemId = new ResourceLocation(organTag.getString(ITEM_ID_TAG));
-                if (ForgeRegistries.ITEMS.getValue(itemId) == null) {
-                    ChestCavityLegacy.LOGGER.info("Skipping synced organ because item {} is not registered in 1.12.2.", itemId);
+        if (root != null && root.hasKey(ORGANS_TAG, Constants.NBT.TAG_LIST)) {
+            NBTTagList organs = root.getTagList(ORGANS_TAG, Constants.NBT.TAG_COMPOUND);
+            for (int i = 0; i < organs.tagCount(); i++) {
+                NBTTagCompound organTag = organs.getCompoundTagAt(i);
+                if (!organTag.hasKey(ITEM_ID_TAG, Constants.NBT.TAG_STRING)
+                        || !organTag.hasKey(DATA_TAG, Constants.NBT.TAG_COMPOUND)) {
                     continue;
                 }
-                OrganData.register(itemId, OrganData.fromNbt(organTag.getCompoundTag(DATA_TAG)));
-            } catch (Exception e) {
-                ChestCavityLegacy.LOGGER.warn("Unable to read synced organ entry {}.", i, e);
+
+                try {
+                    ResourceLocation itemId = new ResourceLocation(organTag.getString(ITEM_ID_TAG));
+                    if (ForgeRegistries.ITEMS.getValue(itemId) == null) {
+                        ChestCavityLegacy.LOGGER.info("Skipping synced organ because item {} is not registered in 1.12.2.", itemId);
+                        continue;
+                    }
+                    int metadata = organTag.hasKey(META_TAG, Constants.NBT.TAG_INT)
+                            ? organTag.getInteger(META_TAG)
+                            : OreDictionary.WILDCARD_VALUE;
+                    OrganData.register(itemId, metadata, OrganData.fromNbt(organTag.getCompoundTag(DATA_TAG)));
+                } catch (Exception e) {
+                    ChestCavityLegacy.LOGGER.warn("Unable to read synced organ entry {}.", i, e);
+                }
             }
         }
+        DataLoaders.notifyOrganDataChanged();
     }
 }

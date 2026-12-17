@@ -385,6 +385,15 @@ public class GeneratedChestCavityType implements ChestCavityType {
     }
 
     /**
+     * 返回特殊器官匹配规则的只读视图。
+     *
+     * @return 特殊器官规则列表。
+     */
+    public List<ExceptionalOrgan> getExceptionalOrgans() {
+        return Collections.unmodifiableList(exceptionalOrgans);
+    }
+
+    /**
      * 整体设置特殊器官匹配规则。
      *
      * @param organs 特殊器官规则列表。

@@ -1,10 +1,12 @@
 package com.shiver.chestcavity.proxy;
 
 import com.shiver.chestcavity.client.CCKeyBindings;
+import com.shiver.chestcavity.client.abilitywheel.CCAbilityWheel;
 import com.shiver.chestcavity.network.ClientNetworkHooks;
 import com.shiver.chestcavity.network.MessageChestCavitySync;
 import com.shiver.chestcavity.network.MessageMovementConfigSync;
 import com.shiver.chestcavity.network.MessageOrganDataSync;
+import com.shiver.chestcavity.network.MessageServerDataSync;
 import net.minecraftforge.fml.common.event.FMLPreInitializationEvent;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
@@ -31,6 +33,19 @@ public class ClientProxy extends CommonProxy {
     @Override
     public void handleMovementConfigSync(MessageMovementConfigSync message) {
         ClientNetworkHooks.handleMovementConfigSync(message);
+    }
+
+    @Override
+    public void handleServerDataSync(MessageServerDataSync message) {
+        ClientNetworkHooks.handleServerDataSync(message);
+    }
+
+    @Override
+    public void onClientDisconnected() {
+        net.minecraft.client.Minecraft.getMinecraft().addScheduledTask(() -> {
+            CCAbilityWheel.resetState();
+            com.shiver.chestcavity.data.DataLoaders.restoreLocalDataOnDisconnect();
+        });
     }
 }
 

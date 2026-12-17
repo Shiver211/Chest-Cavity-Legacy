@@ -8,6 +8,7 @@ import com.shiver.chestcavity.chest.types.ChestCavityType;
 import com.shiver.chestcavity.config.CCConfig;
 import com.shiver.chestcavity.data.DataLoaders;
 import com.shiver.chestcavity.network.ChestCavityNetwork;
+import com.shiver.chestcavity.potion.WaterVulnerability;
 import com.shiver.chestcavity.registry.CCOrganScores;
 import com.shiver.chestcavity.registry.CCPotions;
 import net.minecraft.enchantment.EnchantmentHelper;
@@ -47,16 +48,17 @@ public final class OrganTickController {
         boolean scoreChanges = ChestCavityHelper.hasScoreChanges(chestCavity);
 
         if (!entity.world.isRemote) {
+            ChestCavityType type = ChestCavityHelper.getChestCavityType(chestCavity);
             if (OrganAttributeController.shouldRefresh(entity, chestCavity, scoreChanges)) {
                 OrganAttributeController.apply(entity, chestCavity);
             }
             if (scoreChanges && chestCavity.getOldOrganScore(CCOrganScores.INCOMPATIBILITY) != chestCavity.getOrganScore(CCOrganScores.INCOMPATIBILITY)) {
                 entity.removePotionEffect(CCPotions.ORGAN_REJECTION);
             }
-            tickBasicSurvival(entity, chestCavity);
-            tickFiltration(entity, chestCavity);
+            tickBasicSurvival(entity, chestCavity, type);
+            tickFiltration(entity, chestCavity, type);
             tickProjectileQueue(entity, chestCavity);
-            tickPassiveEffects(entity, chestCavity);
+            tickPassiveEffects(entity, chestCavity, type);
             tickOrganRejection(entity, chestCavity);
         }
 
@@ -134,8 +136,7 @@ public final class OrganTickController {
      * @param entity 目标实体。
      * @param chestCavity 实体胸腔数据。
      */
-    private static void tickFiltration(EntityLivingBase entity, IChestCavity chestCavity) {
-        ChestCavityType type = ChestCavityHelper.getChestCavityType(chestCavity);
+    private static void tickFiltration(EntityLivingBase entity, IChestCavity chestCavity, ChestCavityType type) {
         float defaultFiltration = type.getDefaultOrganScore(CCOrganScores.FILTRATION);
         if (!chestCavity.isOpened() || defaultFiltration <= 0.0F) {
             chestCavity.setBloodPoisonTimer(0);
@@ -199,9 +200,8 @@ public final class OrganTickController {
 
         int respiration = EnchantmentHelper.getRespirationModifier(entity);
         boolean respirationCancels = respiration > 0 && entity.getRNG().nextInt(respiration + 1) != 0;
-        int simulatedAir = Math.min(currentAir + OrganFormulas.LAND_AIR_GAIN, OrganFormulas.MAX_AIR);
         OrganFormulas.BreathTick tick = OrganFormulas.applyBreathOnLand(
-                simulatedAir,
+                currentAir,
                 OrganFormulas.LAND_AIR_GAIN,
                 chestCavity.getOrganScore(CCOrganScores.BREATH_RECOVERY),
                 chestCavity.getOrganScore(CCOrganScores.BREATH_CAPACITY),
@@ -225,7 +225,7 @@ public final class OrganTickController {
      * @param entity 目标实体。
      * @param chestCavity 实体胸腔数据。
      */
-    private static void tickPassiveEffects(EntityLivingBase entity, IChestCavity chestCavity) {
+    private static void tickPassiveEffects(EntityLivingBase entity, IChestCavity chestCavity, ChestCavityType type) {
         if (!chestCavity.isOpened()) {
             if (entity.isPotionActive(CCPotions.WATER_VULNERABILITY)) {
                 entity.removePotionEffect(CCPotions.WATER_VULNERABILITY);
@@ -238,14 +238,20 @@ public final class OrganTickController {
             entity.addPotionEffect(new PotionEffect(MobEffects.GLOWING, 200, 0, false, true));
         }
 
-        ChestCavityType type = ChestCavityHelper.getChestCavityType(chestCavity);
-
         float hydroallergenic = chestCavity.getOrganScore(CCOrganScores.HYDROALLERGENIC);
         if (hydroallergenic > 0.0F && entity.isWet()) {
             int amplifier = Math.max(1, Math.round(hydroallergenic * 10));
             PotionEffect active = entity.getActivePotionEffect(CCPotions.WATER_VULNERABILITY);
-            if (active == null || active.getAmplifier() != amplifier) {
-                entity.addPotionEffect(new PotionEffect(CCPotions.WATER_VULNERABILITY, 32767, amplifier, false, true));
+            if (active == null || active.getAmplifier() != amplifier || active.getDuration() <= 20) {
+                if (active != null && active.getAmplifier() != amplifier) {
+                    entity.removePotionEffect(CCPotions.WATER_VULNERABILITY);
+                }
+                entity.addPotionEffect(new PotionEffect(
+                        CCPotions.WATER_VULNERABILITY,
+                        WaterVulnerability.getAlignedDuration(amplifier),
+                        amplifier,
+                        false,
+                        true));
             }
         } else if (entity.isPotionActive(CCPotions.WATER_VULNERABILITY)) {
             entity.removePotionEffect(CCPotions.WATER_VULNERABILITY);
@@ -299,8 +305,7 @@ public final class OrganTickController {
      * @param entity 目标实体。
      * @param chestCavity 实体胸腔数据。
      */
-    private static void tickBasicSurvival(EntityLivingBase entity, IChestCavity chestCavity) {
-        ChestCavityType type = ChestCavityHelper.getChestCavityType(chestCavity);
+    private static void tickBasicSurvival(EntityLivingBase entity, IChestCavity chestCavity, ChestCavityType type) {
         float defaultHealth = type.getDefaultOrganScore(CCOrganScores.HEALTH);
         boolean missingRequiredHeart = chestCavity.isOpened()
                 && defaultHealth > 0.0F
@@ -313,13 +318,13 @@ public final class OrganTickController {
             return;
         }
 
-        if (entity.ticksExisted % CCConfig.HEARTBLEED_RATE != 0) {
+        if (entity.ticksExisted % Math.max(1, CCConfig.HEARTBLEED_RATE) != 0) {
             return;
         }
 
         int bleedLevel = chestCavity.getHeartBleedTimer() + 1;
         chestCavity.setHeartBleedTimer(bleedLevel);
-        int cap = ChestCavityHelper.getChestCavityType(chestCavity).getHeartBleedCap();
+        int cap = type.getHeartBleedCap();
         entity.attackEntityFrom(HEART_BLEED_DAMAGE, cap == Integer.MAX_VALUE ? bleedLevel : Math.min(bleedLevel, cap));
     }
 

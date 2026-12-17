@@ -5,10 +5,12 @@ import com.shiver.chestcavity.api.ChestCavityApis;
 import com.shiver.chestcavity.capability.ChestCavityHelper;
 import com.shiver.chestcavity.capability.IChestCavity;
 import com.shiver.chestcavity.chest.organs.OrganData;
+import com.shiver.chestcavity.entity.EntityDragonBreathCloud;
 import com.shiver.chestcavity.entity.EntityForcefulSpit;
 import com.shiver.chestcavity.registry.CCEnchantments;
 import com.shiver.chestcavity.registry.CCItems;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.entity.RenderAreaEffectCloud;
 import net.minecraft.client.renderer.entity.RenderLlamaSpit;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.client.renderer.block.model.ModelResourceLocation;
@@ -47,6 +49,7 @@ public final class ForgeClientEvents {
             ModelLoader.setCustomModelResourceLocation(item, 0, new ModelResourceLocation(item.getRegistryName(), "inventory"));
         }
         RenderingRegistry.registerEntityRenderingHandler(EntityForcefulSpit.class, RenderLlamaSpit::new);
+        RenderingRegistry.registerEntityRenderingHandler(EntityDragonBreathCloud.class, RenderAreaEffectCloud::new);
     }
 
     /**

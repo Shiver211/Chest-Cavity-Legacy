@@ -1,6 +1,7 @@
 package com.shiver.chestcavity.ui;
 
 import com.cleanroommc.modularui.factory.GuiData;
+import com.shiver.chestcavity.capability.ChestCavityData;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
@@ -36,8 +37,8 @@ public class ChestCavityGuiData extends GuiData {
     public ChestCavityGuiData(EntityPlayer player, int targetEntityId, int columns, int rows) {
         super(player);
         this.targetEntityId = targetEntityId;
-        this.columns = columns > 0 ? columns : 9;
-        this.rows = rows > 0 ? rows : 3;
+        this.columns = columns > 0 ? Math.min(columns, ChestCavityData.MAX_COLUMNS) : 9;
+        this.rows = rows > 0 ? Math.min(rows, ChestCavityData.MAX_ROWS) : 3;
     }
 
     /**

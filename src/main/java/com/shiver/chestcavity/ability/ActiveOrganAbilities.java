@@ -43,22 +43,23 @@ public final class ActiveOrganAbilities {
      * @return `true` 表示能力成功发动。
      */
     public static boolean activate(EntityPlayerMP player, IChestCavity chestCavity, String abilityId) {
+        if (player == null || chestCavity == null || abilityId == null || abilityId.isEmpty()) {
+            return false;
+        }
         ActiveOrganAbility ability = ABILITIES.get(abilityId);
         if (ability == null) {
             ChestCavityLegacy.LOGGER.debug("Ignoring unknown active organ ability {}.", abilityId);
             return false;
         }
-        if (chestCavity.getOrganScore(abilityId) <= 0.0F) {
+        float score = chestCavity.getOrganScore(abilityId);
+        if (score <= 0.0F) {
             ChestCavityLegacy.LOGGER.debug("Ignoring inactive organ ability {} for {}.", abilityId, player.getName());
             return false;
         }
-        if (!ability.activate(player, chestCavity)) {
+        if (CrTChestCavityEvents.publishAbilityActivated(player, abilityId, score)) {
             return false;
         }
-        if (CrTChestCavityEvents.publishAbilityActivated(player, abilityId, chestCavity.getOrganScore(abilityId))) {
-            return false;
-        }
-        return true;
+        return ability.activate(player, chestCavity);
     }
 
     /**

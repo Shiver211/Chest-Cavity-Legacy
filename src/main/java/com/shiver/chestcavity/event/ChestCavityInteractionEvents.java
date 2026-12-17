@@ -19,6 +19,7 @@ import net.minecraft.init.SoundEvents;
 import net.minecraft.item.ItemStack;
 import net.minecraft.potion.PotionUtils;
 import net.minecraft.util.EnumActionResult;
+import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraftforge.event.entity.ProjectileImpactEvent;
 import net.minecraftforge.event.entity.living.LivingEntityUseItemEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
@@ -124,9 +125,13 @@ public final class ChestCavityInteractionEvents {
         }
 
         ChestOpener opener = (ChestOpener) held.getItem();
-        if (opener.openChestCavity(event.getEntityPlayer(), (EntityLivingBase) target)) {
-            event.setCanceled(true);
-            event.setCancellationResult(EnumActionResult.SUCCESS);
+        boolean opened = opener.openChestCavity(event.getEntityPlayer(), (EntityLivingBase) target);
+        // 对活体使用胸腔开启器时无论成功与否均以 SUCCESS 取消交互，避免客户端穿透触发 onItemRightClick 自剖或同 tick 重复触发
+        event.setCanceled(true);
+        event.setCancellationResult(EnumActionResult.SUCCESS);
+        if (!opened && !event.getWorld().isRemote) {
+            event.getEntityPlayer().sendStatusMessage(
+                    new TextComponentTranslation("message.chestcavity.chest_opener_unavailable"), true);
         }
     }
 

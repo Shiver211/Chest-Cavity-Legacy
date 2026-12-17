@@ -17,6 +17,7 @@ public final class AbilityApi {
     private static final String COOLDOWNS_TAG = "ChestCavityAbilityCooldowns";
 
     private final Map<String, AbilityWheelEntry> wheelEntries = new LinkedHashMap<String, AbilityWheelEntry>();
+    private Map<String, AbilityWheelEntry> syncedWheelEntries;
 
     AbilityApi() {
     }
@@ -65,7 +66,32 @@ public final class AbilityApi {
      * @return 轮盘条目表。
      */
     public Map<String, AbilityWheelEntry> getWheelEntries() {
-        return Collections.unmodifiableMap(wheelEntries);
+        Map<String, AbilityWheelEntry> active = syncedWheelEntries != null ? syncedWheelEntries : wheelEntries;
+        return Collections.unmodifiableMap(active);
+    }
+
+    /**
+     * 在客户端应用服务端同步下发的自定义能力轮盘条目。
+     *
+     * @param entries 服务端同步的能力条目（键为 scoreId，值为冷却 ticks）。
+     */
+    public void applySyncedWheelEntries(Map<String, Integer> entries) {
+        Map<String, AbilityWheelEntry> copy = new LinkedHashMap<String, AbilityWheelEntry>();
+        if (entries != null) {
+            for (Map.Entry<String, Integer> entry : entries.entrySet()) {
+                if (entry.getKey() != null && entry.getValue() != null) {
+                    copy.put(entry.getKey(), new AbilityWheelEntry(entry.getKey(), Math.max(0, entry.getValue())));
+                }
+            }
+        }
+        this.syncedWheelEntries = copy;
+    }
+
+    /**
+     * 在客户端断开服务器时恢复本地能力轮盘条目。
+     */
+    public void clearSyncedWheelEntries() {
+        this.syncedWheelEntries = null;
     }
 
     /**

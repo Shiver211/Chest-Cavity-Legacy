@@ -177,12 +177,29 @@ final class AbilityWheelState {
     void close(Minecraft minecraft) {
         if (wheelOpenLastFrame) {
             wheelOpenLastFrame = false;
-            if (minecraft.currentScreen == null) {
+            if (minecraft != null && minecraft.player != null && minecraft.currentScreen == null) {
                 minecraft.setIngameFocus();
             }
         }
         wasMouseDown = false;
         wheelAlphaProgress = 0.0D;
+    }
+
+    /**
+     * 彻底清空轮盘瞬时状态与选中缓存（用于断线退服）。
+     *
+     * @param minecraft 客户端实例。
+     */
+    void reset(Minecraft minecraft) {
+        close(minecraft);
+        selectedAbility = null;
+        hoveredAbility = null;
+        hoverProgress.clear();
+        lastFrameTime = 0L;
+        pointerX = 0.0D;
+        pointerY = -AbilityWheelConstants.RADIUS;
+        currentPointerX = 0.0D;
+        currentPointerY = -AbilityWheelConstants.RADIUS;
     }
 
     /**

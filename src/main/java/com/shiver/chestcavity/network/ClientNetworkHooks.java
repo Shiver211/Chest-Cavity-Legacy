@@ -1,9 +1,11 @@
 package com.shiver.chestcavity.network;
 
+import com.shiver.chestcavity.capability.ChestCavityData;
 import com.shiver.chestcavity.capability.ChestCavityHelper;
 import com.shiver.chestcavity.capability.IChestCavity;
 import com.shiver.chestcavity.chest.organs.OrganManager;
 import com.shiver.chestcavity.config.CCConfig;
+import com.shiver.chestcavity.data.DataLoaders;
 import net.minecraft.client.Minecraft;
 import net.minecraft.entity.Entity;
 import net.minecraft.nbt.NBTTagCompound;
@@ -33,7 +35,9 @@ public final class ClientNetworkHooks {
 
             Entity entity = minecraft.world.getEntityByID(message.getEntityId());
             IChestCavity chestCavity = ChestCavityHelper.getOrNull(entity);
-            if (chestCavity != null) {
+            if (chestCavity instanceof ChestCavityData) {
+                ((ChestCavityData) chestCavity).deserializeFromSync(message.getData());
+            } else if (chestCavity != null) {
                 chestCavity.deserializeNBT(message.getData());
             }
         });
@@ -60,5 +64,15 @@ public final class ClientNetworkHooks {
         float buoyancyLift = message.getBuoyancyLift();
         Minecraft.getMinecraft().addScheduledTask(() ->
                 CCConfig.applyServerMovementConfig(lightweightFactor, buoyancyLift));
+    }
+
+    /**
+     * 在客户端主线程中应用服务端胸腔类型、实体分配、分数显示名及能力轮盘配置。
+     *
+     * @param message 服务端数据同步消息。
+     */
+    public static void handleServerDataSync(MessageServerDataSync message) {
+        NBTTagCompound syncData = message.getSyncData().copy();
+        Minecraft.getMinecraft().addScheduledTask(() -> DataLoaders.readServerSyncData(syncData));
     }
 }

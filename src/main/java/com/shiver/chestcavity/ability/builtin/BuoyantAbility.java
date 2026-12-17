@@ -27,8 +27,8 @@ final class BuoyantAbility implements ActiveOrganAbility {
             return false;
         }
 
-        OrganFormulas.AirLoss loss = OrganFormulas.buoyantExhale(recovery, chestCavity.getLungRemainder());
-        chestCavity.setLungRemainder(loss.remainder);
+        OrganFormulas.AirLoss loss = OrganFormulas.buoyantExhale(recovery, chestCavity.getExhaleRemainder());
+        chestCavity.setExhaleRemainder(loss.remainder);
         if (loss.wholeAir <= 0) {
             return false;
         }
